@@ -10,9 +10,15 @@
    A line is split into runs, each in the first font that has all of a
    character's code points (an emoji can be several: 👨‍👩‍👧 is five, 🇸🇦 two),
    and the runs are drawn one after another along the baseline. A line the
-   standard font can draw on its own is drawn exactly as before, in one piece. */
+   standard font can draw on its own is drawn exactly as before, in one piece.
+
+   Scripts DejaVu Sans lacks — Malayalam, Devanagari, Tamil and the other
+   Indic scripts, Thai, Khmer, Chinese, Japanese, Korean… — are drawn in a font
+   made for each (scriptOf names the script; the source supplies its font),
+   shaped as a run so conjuncts and vowel signs come out as they are read. */
 
 import type { PDFDocument, PDFFont, PDFPage } from 'pdf-lib';
+import { EMBED_FILE } from './fonts';
 
 /** @pdf-lib/fontkit, which pdf-lib needs to embed a TrueType font, and the
     first fallback font (DejaVu Sans). */
@@ -28,6 +34,98 @@ export interface UnicodeFontSource {
   load: () => Promise<UnicodeFont> | UnicodeFont;
   /** The emoji font, loaded only for characters DejaVu Sans lacks. */
   loadEmoji?: () => Promise<Uint8Array> | Uint8Array;
+  /** The font for a script DejaVu Sans lacks (a scriptOf code: 'Mlym',
+      'Deva', 'Hani'…), loaded only when text is in it; null when there is
+      none, and its characters are then drawn as missing glyphs. */
+  loadScript?: (script: string) => Promise<Uint8Array | null> | Uint8Array | null;
+}
+
+/* ISO 15924 code, then the code point ranges (inclusive) of the script */
+const SCRIPT_RANGES: readonly (readonly [string, readonly (readonly [number, number])[]])[] = [
+  [
+    'Deva',
+    [
+      [0x0900, 0x097f],
+      [0xa8e0, 0xa8ff],
+      [0x1cd0, 0x1cff],
+    ],
+  ],
+  ['Beng', [[0x0980, 0x09ff]]],
+  ['Guru', [[0x0a00, 0x0a7f]]],
+  ['Gujr', [[0x0a80, 0x0aff]]],
+  [
+    'Taml',
+    [
+      [0x0b80, 0x0bff],
+      [0x11fc0, 0x11fff],
+    ],
+  ],
+  ['Telu', [[0x0c00, 0x0c7f]]],
+  ['Knda', [[0x0c80, 0x0cff]]],
+  ['Mlym', [[0x0d00, 0x0d7f]]],
+  [
+    'Sinh',
+    [
+      [0x0d80, 0x0dff],
+      [0x111e0, 0x111ff],
+    ],
+  ],
+  ['Thai', [[0x0e00, 0x0e7f]]],
+  ['Laoo', [[0x0e80, 0x0eff]]],
+  [
+    'Mymr',
+    [
+      [0x1000, 0x109f],
+      [0xa9e0, 0xa9ff],
+      [0xaa60, 0xaa7f],
+    ],
+  ],
+  [
+    'Khmr',
+    [
+      [0x1780, 0x17ff],
+      [0x19e0, 0x19ff],
+    ],
+  ],
+  [
+    'Hang',
+    [
+      [0x1100, 0x11ff],
+      [0x3130, 0x318f],
+      [0xa960, 0xa97f],
+      [0xac00, 0xd7ff],
+    ],
+  ],
+  /* Han, with the kana, CJK punctuation and full-width forms that go with it */
+  [
+    'Hani',
+    [
+      [0x2e80, 0x2fdf],
+      [0x3000, 0x30ff],
+      [0x3190, 0x31ff],
+      [0x3200, 0x33ff],
+      [0x3400, 0x4dbf],
+      [0x4e00, 0x9fff],
+      [0xf900, 0xfaff],
+      [0xfe30, 0xfe4f],
+      [0xff00, 0xffef],
+      [0x20000, 0x323af],
+    ],
+  ],
+];
+
+/** The code point ranges of a script scriptOf knows, for a CSS unicode-range. */
+export function scriptRanges(script: string): readonly (readonly [number, number])[] {
+  const hit = SCRIPT_RANGES.find(([code]) => code === script);
+  return hit ? hit[1] : [];
+}
+
+/** The script a code point is written in, as an ISO 15924 code, for those
+    with a font of their own beyond DejaVu Sans; null for any other. */
+export function scriptOf(cp: number): string | null {
+  for (const [code, ranges] of SCRIPT_RANGES)
+    for (const [a, b] of ranges) if (cp >= a && cp <= b) return code;
+  return null;
 }
 
 /** A font, and the fallbacks for what it cannot draw, in order. */
@@ -101,7 +199,10 @@ const kept = new WeakMap<PDFFont, Map<string, boolean>>();
 /** True when `text` drawn in this font reads back as `text`. The ToUnicode map
     gives each glyph the code points shaping gave it, and a few sequences lose
     one there: Noto Emoji draws 👍🏽 as a plain 👍 whose code points leave the
-    skin tone out. Such a sequence is drawn a code point at a time instead. */
+    skin tone out. Such a sequence is drawn a code point at a time instead.
+    Code points that come back in another order still count: Indic shaping
+    puts a vowel sign before its consonant (കേ is ക then േ, drawn േക), and
+    drawing those apart would undo the shaping. */
 function readsBack(font: PDFFont, text: string): boolean {
   const e = (font as unknown as { embedder?: Embedder }).embedder;
   if (!e || !e.font) return true; /* a standard font: no shaping */
@@ -110,10 +211,33 @@ function readsBack(font: PDFFont, text: string): boolean {
   let ok = m.get(text);
   if (ok === undefined) {
     const back = e.font.layout(text, e.fontFeatures).glyphs.flatMap((g) => g.codePoints);
-    ok = String.fromCodePoint(...back) === text;
+    const sorted = (a: number[]) => a.sort((x, y) => x - y).join();
+    ok = sorted(back) === sorted(cpsOf(text));
     m.set(text, ok);
   }
   return ok;
+}
+
+const LETTER = /\p{L}/u;
+/** A run in a font file, split where the script changes. fontkit picks the
+    shaper for a whole string from its first letter, so in "Kerala: കേരളം"
+    the Malayalam would be shaped as Latin, its vowel sign left after the
+    consonant it goes before. Spaces, digits and punctuation stay with the
+    letters before them. A standard font (no shaping) is left whole. */
+function byScript(r: TextRun): TextRun[] {
+  const e = (r.font as unknown as { embedder?: Embedder }).embedder;
+  if (!e || !e.font || typeof e.font.layout !== 'function') return [r];
+  const out: TextRun[] = [];
+  let cur: string | null | undefined;
+  for (const cl of clusters(r.text)) {
+    const first = cl.codePointAt(0)!;
+    const sc = LETTER.test(cl) ? scriptOf(first) : undefined;
+    const last = out[out.length - 1];
+    if (last && (sc === undefined || sc === cur)) last.text += cl;
+    else out.push({ text: cl, font: r.font });
+    if (sc !== undefined) cur = sc;
+  }
+  return out.length ? out : [r];
 }
 
 /** Splits text into runs by the font that draws them. A character the main font
@@ -156,9 +280,10 @@ export function textRuns(text: unknown, face: PDFFont | Face): TextRun[] {
       else if (!isSelector(cp)) push(String.fromCodePoint(cp), chain[chain.length - 1]!);
     }
   }
-  /* a run that would not read back is drawn character by character, and a
+  /* a run in a font file is shaped a script at a time (see byScript); one
+     that would not read back is drawn character by character, and a
      character that would not, code point by code point */
-  return runs.flatMap((r) => {
+  return runs.flatMap(byScript).flatMap((r) => {
     if (r.font === font || readsBack(r.font, r.text)) return [r];
     return clusters(r.text).flatMap((cl) =>
       readsBack(r.font, cl)
@@ -228,6 +353,8 @@ interface Loaded {
   /** fontkit and DejaVu Sans, and which code points DejaVu Sans has */
   kit: Promise<{ font: UnicodeFont; covers: (cp: number) => boolean } | null>;
   text?: Promise<PDFFont | null>;
+  /** by script, in the order first needed */
+  scripts: Map<string, Promise<PDFFont | null>>;
   emoji?: Promise<PDFFont | null>;
 }
 const loaded = new WeakMap<PDFDocument, Loaded>();
@@ -246,7 +373,8 @@ type Fontkit = { create(b: Uint8Array): { hasGlyphForCodePoint(cp: number): bool
 /** The fallback fonts `text` needs, embedded into `out` as subsets, each at
     most once per document; resolves to every fallback embedded so far, in
     order. DejaVu Sans is embedded for characters it has that the standard
-    fonts lack, Noto Emoji for those DejaVu Sans lacks too. A font that cannot
+    fonts lack, a script's own font for those in a script it lacks (scriptOf),
+    Noto Emoji for the rest. A font that cannot
     be loaded is left out; what only it could draw is then drawn as a missing
     glyph (or '?', with no fallback at all) rather than failing the save. */
 export async function embedFallbacks(
@@ -263,7 +391,7 @@ export async function embedFallbacks(
       const dv = (font.fontkit as Fontkit).create(font.bytes);
       return { font, covers: (cp: number) => dv.hasGlyphForCodePoint(cp) };
     });
-    loaded.set(out, (l = { kit }));
+    loaded.set(out, (l = { kit, scripts: new Map() }));
   }
   const kit = await l.kit;
   if (!kit) return [];
@@ -272,10 +400,28 @@ export async function embedFallbacks(
     return !WIN_CH.test(ch) && !/\s/.test(ch);
   });
   if (!l.text && need.some(kit.covers))
-    l.text = attempt('Unicode font', async () => out.embedFont(kit.font.bytes, { subset: true }));
+    l.text = attempt('Unicode font', async () => out.embedFont(kit.font.bytes, EMBED_FILE));
+  const missing = need.filter((cp) => !kit.covers(cp));
+  const loadScript = source.loadScript;
+  if (loadScript) {
+    for (const sc of new Set(missing.map(scriptOf))) {
+      if (!sc || l.scripts.has(sc)) continue;
+      l.scripts.set(
+        sc,
+        attempt(sc + ' font', async () => {
+          const bytes = await loadScript(sc);
+          return bytes ? out.embedFont(bytes, EMBED_FILE) : null;
+        }),
+      );
+    }
+  }
   const loadEmoji = source.loadEmoji;
-  if (!l.emoji && loadEmoji && need.some((cp) => !kit.covers(cp)))
-    l.emoji = attempt('Emoji font', async () => out.embedFont(await loadEmoji(), { subset: true }));
-  const fonts = [l.text ? await l.text : null, l.emoji ? await l.emoji : null];
+  if (!l.emoji && loadEmoji && missing.some((cp) => !loadScript || !scriptOf(cp)))
+    l.emoji = attempt('Emoji font', async () => out.embedFont(await loadEmoji(), EMBED_FILE));
+  const fonts = [
+    l.text ? await l.text : null,
+    ...(await Promise.all(l.scripts.values())),
+    l.emoji ? await l.emoji : null,
+  ];
   return fonts.filter((f): f is PDFFont => !!f);
 }

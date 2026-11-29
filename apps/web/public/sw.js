@@ -40,6 +40,8 @@ const SHELL = [
   'css/toolpanel.css',
   'css/phone.css',
   'js/engine.js',
+  'js/i18n.js',
+  'js/prefs.js',
   'js/fonts-list.js',
   'js/fonts.js',
   'js/core.js',

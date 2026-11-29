@@ -1,12 +1,13 @@
 {
   "_": "The notes 'What's new' shows after an update, and the update bar in the Windows and phone apps. Newest first; edit when releasing. Build time comes from the commit.",
   "notes": [
+    "Preferences in the Menu (Ctrl+,): language, light, dark or system theme, accent colour, reading theme, units, page display, grid and snapping, and the font new text starts in",
+    "The interface in 42 languages, among them Malayalam, Hindi, Tamil, Arabic, Chinese, Japanese, Korean, Spanish and French",
+    "83 fonts for text, with Malayalam, Hindi, Tamil, Thai, Chinese, Japanese and Korean, which now save into the PDF correctly in any font",
     "Text boxes type as in Word: one line until you press Enter, no shadow, and bold, italic, underline, strikethrough or colour on just the words you select",
     "Drag zoom, next to Zoom in: drag a box round any part of the page and it fills the window",
     "A top bar as in Acrobat: Menu, Home and Create, with help, what is new and the other Add Dots apps; in the Windows app it is the title bar too",
     "Every mark can be selected, moved and resized after placing: highlights, underlines, pen, stamps and notes",
-    "Open, Save and Print buttons next to Home; Save goes straight to the folder you pick",
-    "Merge PDFs joins the files you pick into one document",
-    "Find shows the match you are on clearly, with next and previous buttons"
+    "Open, Save and Print buttons next to Home; Save goes straight to the folder you pick"
   ]
 }

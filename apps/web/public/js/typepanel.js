@@ -54,11 +54,11 @@
     /* ---------------- the fonts ---------------- */
 
     const FONTS = [
-      { id: 'helv', name: 'Helvetica', css: 'Helvetica, Arial, sans-serif', styles: [1, 1, 1, 1] },
-      { id: 'times', name: 'Times', css: '"Times New Roman", Times, serif', styles: [1, 1, 1, 1] },
-      { id: 'cour', name: 'Courier', css: '"Courier New", Courier, monospace', styles: [1, 1, 1, 1] }
+      { id: 'helv', name: 'Helvetica', css: 'Helvetica, Arial, sans-serif', styles: [1, 1, 1, 1], group: 'Standard' },
+      { id: 'times', name: 'Times', css: '"Times New Roman", Times, serif', styles: [1, 1, 1, 1], group: 'Standard' },
+      { id: 'cour', name: 'Courier', css: '"Courier New", Courier, monospace', styles: [1, 1, 1, 1], group: 'Standard' }
     ].concat(GF ? GF.list.map(function (f) {
-      return { id: 'g:' + f.id, name: f.name, css: GF.css('g:' + f.id), styles: f.styles };
+      return { id: 'g:' + f.id, name: f.name, css: GF.css('g:' + f.id), styles: f.styles, group: f.group, sample: f.sample };
     }) : []);
     const fontOf = function (id) { return FONTS.filter(function (f) { return f.id === id; })[0] || FONTS[0]; };
 
@@ -203,11 +203,19 @@
     let listOn = -1;
     function showList(filter) {
       const q = (filter || '').trim().toLowerCase();
-      const hits = FONTS.filter(function (f) { return !q || f.name.toLowerCase().indexOf(q) >= 0; });
+      /* by name, or by group: "malayalam", "hindi", "serif", "handwriting" */
+      const hits = FONTS.filter(function (f) {
+        return !q || f.name.toLowerCase().indexOf(q) >= 0 || f.group.toLowerCase().indexOf(q) >= 0;
+      });
+      let group = null;
       fList.innerHTML = hits.length ? hits.map(function (f, k) {
-        return '<div class="tpopt" role="option" data-id="' + f.id + '" data-k="' + k + '" style="font-family:' +
-          f.css.replace(/"/g, '&quot;') + '">' + f.name + '</div>';
-      }).join('') : '<div class="tpnone">No font by that name</div>';
+        const head = f.group !== group ? '<div class="tpgrp" role="presentation">' + f.group +
+          (GF && GF.sample(f.group) ? ' <span>' + GF.sample(f.group) + '</span>' : '') + '</div>' : '';
+        group = f.group;
+        return head + '<div class="tpopt" role="option" data-id="' + f.id + '" data-k="' + k + '" style="font-family:' +
+          f.css.replace(/"/g, '&quot;') + '">' + f.name +
+          (f.sample ? '<span class="tpsample">' + f.sample + '</span>' : '') + '</div>';
+      }).join('') : '<div class="tpnone">No font by that name or language</div>';
       listOn = -1;
       fList.hidden = false;
       fInput.setAttribute('aria-expanded', 'true');

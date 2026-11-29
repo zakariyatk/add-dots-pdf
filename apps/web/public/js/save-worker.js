@@ -68,6 +68,21 @@ function loadEmojiFont() {
   return emojiFont;
 }
 
+/* the font for a script DejaVu Sans lacks (E.scriptOf), as js/fonts.js
+   picks it: the first family in the list marked with that script */
+const scriptFonts = {};
+function loadScriptFont(sc) {
+  if (!self.ADDDOTS_FONT_LIST) importScripts('fonts-list.js');
+  const fam = (self.ADDDOTS_FONT_LIST || []).filter(function (x) { return x.script === sc; })[0];
+  if (!fam) return Promise.resolve(null);
+  const path = '../assets/fonts/google/' + fam.id + '-r.ttf';
+  if (!scriptFonts[path]) {
+    scriptFonts[path] = fetchBytes(path);
+    scriptFonts[path].catch(function () { delete scriptFonts[path]; });
+  }
+  return scriptFonts[path];
+}
+
 /* A Google Font's file (js/fonts.js picks the same one: the nearest style
    the family has), with fontkit to embed it */
 const fileFonts = {};
@@ -117,7 +132,7 @@ async function build(m) {
   const hooks = function () {
     return E.saveHooks(m.state, {
       measure: function (item, line) { return measure ? measure(item, line) : null; },
-      unicode: { load: loadUnicodeFont, loadEmoji: loadEmojiFont },
+      unicode: { load: loadUnicodeFont, loadEmoji: loadEmojiFont, loadScript: loadScriptFont },
       fonts: { load: loadFileFont }
     });
   };

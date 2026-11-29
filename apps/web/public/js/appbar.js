@@ -31,6 +31,8 @@
 
   const ic = function (p) { return '<svg viewBox="0 0 24 24" aria-hidden="true">' + p + '</svg>'; };
   const ICON = {
+    prefs: ic('<line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="18" x2="20" y2="18"/>' +
+      '<circle cx="9" cy="6" r="2" fill="var(--chrome-2, #fff)"/><circle cx="15" cy="12" r="2" fill="var(--chrome-2, #fff)"/><circle cx="7" cy="18" r="2" fill="var(--chrome-2, #fff)"/>'),
     menu: ic('<line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="17" x2="20" y2="17"/>'),
     home: ic('<path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/><path d="M10 20v-6h4v6"/>'),
     plus: ic('<line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>'),
@@ -283,7 +285,8 @@
       { label: 'Save as…', icon: ICON.saveas, off: !doc, act: function () { press('btnSaveAs'); } },
       { label: 'Print…', icon: ICON.print, key: 'Ctrl+P', off: !doc, act: function () { press('btnQPrint'); } },
       '-',
-      { label: isDark() ? 'Light interface' : 'Dark interface', icon: ICON.ui, act: toggleUi }
+      { label: isDark() ? 'Light interface' : 'Dark interface', icon: ICON.ui, act: toggleUi },
+      { label: 'Preferences…', icon: ICON.prefs, key: 'Ctrl+,', act: function () { if (X.prefs) X.prefs.open(); } }
     ];
     if (win) {
       items.push({ label: alwaysOnTop ? 'Stop always on top' : 'Always on top', icon: ICON.pin, act: toggleAlwaysOnTop });
