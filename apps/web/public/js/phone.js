@@ -212,6 +212,10 @@
         '<div class="ph-seg" role="radiogroup" aria-label="Interface">' +
           '<button type="button" role="radio" data-ui="light">Light</button>' +
           '<button type="button" role="radio" data-ui="dark">Dark</button></div></div>' +
+      '<h2 class="ph-cap">Language</h2>' +
+      '<div class="ph-card ph-langcard"><label class="ph-lbl" for="phLang">Interface language</label>' +
+        '<select id="phLang" class="ph-lang"></select>' +
+        '<button type="button" id="phPrefs" class="ph-more"><span>All preferences</span>' + ic('chev', 18) + '</button></div>' +
       '<h2 class="ph-cap">Site photos</h2>' +
       '<div class="ph-card ph-sw">' +
         '<label><span>Stamp the date on photos</span><input type="checkbox" role="switch" data-stamp="camStDate"></label>' +
@@ -363,6 +367,18 @@
   });
   $('phNews').addEventListener('click', function () { click('abNews'); });
   $('phDiag').addEventListener('click', function () { click('diagCopy'); });
+  /* the interface language (js/i18n.js), and the rest in Preferences (js/prefs.js) */
+  (function () {
+    const L = window.ADDDOTS_I18N, sel = $('phLang');
+    if (!L || !sel) return;
+    sel.innerHTML = '<option value="system">System default</option>' + L.langs.map(function (l) {
+      return '<option value="' + l.code + '">' + l.name + (l.name !== l.english ? ' — ' + l.english : '') + '</option>';
+    }).join('');
+    sel.value = L.choice();
+    sel.addEventListener('change', function () { L.set(sel.value); });
+    L.on(function () { sel.value = L.choice(); });
+  })();
+  $('phPrefs').addEventListener('click', function () { if (window.ADDPDF.prefs) window.ADDPDF.prefs.open(); });
 
   /* The home screen opening is the shell opening: on Home, with the
      document it would go back to. */

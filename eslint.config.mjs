@@ -11,6 +11,8 @@ export default tseslint.config(
       'apps/electron/release/**',
       'apps/web/public/js/vendor/**',
       'apps/web/public/js/engine.js',
+      /* generated: the interface dictionaries (apps/web/scripts/i18n) */
+      'apps/web/public/js/i18n/**',
       'design/**',
       'legacy/**',
     ],
