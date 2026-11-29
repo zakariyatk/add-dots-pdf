@@ -140,10 +140,36 @@ describe('vendored Unicode font support', () => {
   const gfonts = JSON.parse(listSrc.slice(listSrc.indexOf('['), listSrc.lastIndexOf(']') + 1)) as {
     id: string;
     styles: number[];
+    group: string;
+    script?: string;
   }[];
-  it('offers 25 to 30 Google Fonts', () => {
-    expect(gfonts.length).toBeGreaterThanOrEqual(25);
-    expect(gfonts.length).toBeLessThanOrEqual(30);
+  it('offers 80 to 90 Google Fonts, each in a group', () => {
+    expect(gfonts.length).toBeGreaterThanOrEqual(80);
+    expect(gfonts.length).toBeLessThanOrEqual(90);
+    expect(gfonts.every((f) => typeof f.group === 'string' && f.group.length > 0)).toBe(true);
+  });
+  /* the scripts the engine draws with a font of their own (E.scriptOf), each
+     with exactly one family to draw it, on screen and in the saved PDF */
+  it('has one fallback family for each Asian script', () => {
+    const scripts = gfonts.filter((f) => f.script).map((f) => f.script);
+    expect(scripts.sort()).toEqual([
+      'Beng',
+      'Deva',
+      'Gujr',
+      'Guru',
+      'Hang',
+      'Hani',
+      'Khmr',
+      'Knda',
+      'Laoo',
+      'Mlym',
+      'Mymr',
+      'Sinh',
+      'Taml',
+      'Telu',
+      'Thai',
+    ]);
+    expect(gfonts.filter((f) => f.group === 'Malayalam').length).toBeGreaterThanOrEqual(5);
   });
   const gfiles = gfonts.flatMap((f) =>
     ['r', 'b', 'i', 'bi'].filter((_, i) => f.styles[i]).map((k) => f.id + '-' + k + '.ttf'),

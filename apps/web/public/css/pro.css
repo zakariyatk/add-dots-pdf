@@ -2338,6 +2338,10 @@ body.has-typepanel #markPop #mpText { display: none !important }
 .markpop .tpopt:hover, .markpop .tpopt.on { background: var(--chrome-2) }
 .markpop .tpopt.cur { font-weight: 600; color: var(--accent, #7B5CFF) }
 .markpop .tpnone { padding: 8px 10px; font-size: 12px; color: var(--text-dim) }
+.markpop .tpgrp { padding: 8px 10px 3px; font-size: 11px; font-weight: 600; letter-spacing: .02em; color: var(--text-dim);
+  text-transform: uppercase; position: sticky; top: -4px; background: var(--chrome, #fff) }
+.markpop .tpgrp span { text-transform: none; font-weight: 400 }
+.markpop .tpsample { margin-left: 8px; font-size: 13px; color: var(--text-dim) }
 .markpop .tpstyle { width: 100%; height: 30px }
 .markpop .tpgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(122px, 1fr)); gap: 6px }
 .markpop .tpf { display: flex; align-items: center; height: 30px; min-width: 0;

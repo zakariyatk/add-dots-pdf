@@ -498,9 +498,16 @@
     times: '"Times New Roman", Times, serif',
     cour: '"Courier New", Courier, monospace'
   };
-  /* and the Google Fonts (js/fonts.js), as 'g:<id>' */
+  /* and the Google Fonts (js/fonts.js), as 'g:<id>'; every font gives way to
+     the script fonts (Malayalam, Devanagari, CJK…) for what it cannot draw,
+     the same ones the saved PDF embeds */
   const GF = window.ADDDOTS_FONTS || null;
-  if (GF) GF.list.forEach(function (f) { CSS_FONT['g:' + f.id] = GF.css('g:' + f.id); });
+  if (GF) {
+    CSS_FONT.helv = GF.stack('Helvetica, Arial', 'sans-serif');
+    CSS_FONT.times = GF.stack('"Times New Roman", Times', 'serif');
+    CSS_FONT.cour = GF.stack('"Courier New", Courier', 'monospace');
+    GF.list.forEach(function (f) { CSS_FONT['g:' + f.id] = GF.css('g:' + f.id); });
+  }
   ['txFont', 'mpFont'].forEach(function (id) { if (GF && $(id)) $(id).innerHTML = GF.options(); });
   function fontIdx(b, i) { return E.fontIdx(b, i); }
 
@@ -533,7 +540,11 @@
     const pfm = E.pageFontMeasure && item.pf ? E.pageFontMeasure(item) : null;
     if (pfm) return pfm(item, line);
     if (GF && GF.is(item.f)) return fileFontWidth(item, line);
-    return measure ? measure(item, line) : null;
+    const w = measure ? measure(item, line) : null;
+    /* a standard font with characters only a fallback draws (Malayalam…):
+       as the page draws it, fallbacks and all */
+    if (w == null && measure && GF && E.needsUnicode(line)) return fileFontWidth(item, line);
+    return w;
   }
   /* a Google Font's file for a save, with fontkit to embed it (see loadUnicodeFont) */
   const fileFonts = {};
@@ -8528,6 +8539,22 @@
     return unicodeFont;
   }
 
+  /* the font for a script DejaVu Sans lacks (E.scriptOf: 'Mlym', 'Hani'…),
+     fetched the first time a save has text in it */
+  const scriptFonts = {};
+  function loadScriptFont(sc) {
+    const path = GF && GF.scriptFile(sc, 0);
+    if (!path) return Promise.resolve(null);
+    if (!scriptFonts[path]) {
+      scriptFonts[path] = fetch(path).then(function (r) {
+        if (!r.ok) throw new Error(sc + ' font: HTTP ' + r.status);
+        return r.arrayBuffer();
+      }).then(function (buf) { return new Uint8Array(buf); });
+      scriptFonts[path].catch(function () { delete scriptFonts[path]; });
+    }
+    return scriptFonts[path];
+  }
+
   let emojiFont = null;
   function loadEmojiFont() {
     if (!emojiFont) {
@@ -8588,7 +8615,7 @@
       const hooks = function () {
         return E.saveHooks(state, {
           measure: textWidth,
-          unicode: { load: loadUnicodeFont, loadEmoji: loadEmojiFont },
+          unicode: { load: loadUnicodeFont, loadEmoji: loadEmojiFont, loadScript: loadScriptFont },
           fonts: { load: loadFileFont },
           breathe: breathe
         });

@@ -2,6 +2,11 @@
    core.js), or a Google Font the page supplies as a file ('g:<id>'). */
 
 import { PDFDocument, StandardFonts, type PDFFont } from 'pdf-lib';
+/* fontkit's Indic and Southeast Asian shapers (Malayalam, Devanagari, Tamil,
+   Thai, Khmer…) are generator functions compiled for regenerator, and
+   @pdf-lib/fontkit does not bring the runtime they call: without this global
+   the first such text throws "regeneratorRuntime is not defined". */
+import 'regenerator-runtime/runtime.js';
 import type { MeasureText } from './geometry';
 import type { FontFamily, StandardFamily } from './model';
 
@@ -47,6 +52,18 @@ export interface FontFileSource {
   load(f: string, style: number): Promise<FontFile | null>;
 }
 
+/** How every font file is embedded: as a subset of the glyphs used, shaped
+    (ligatures, conjuncts, reordered vowel signs) but with GPOS mark
+    attachment off. pdf-lib draws each glyph at its advance and never uses the
+    offsets attachment works out, so this changes nothing drawn; it only spares
+    fontkit 1.x a crash on anchors it cannot read (Noto Sans Malayalam's
+    below-base marks: "Cannot read properties of null (reading
+    'xCoordinate')"). */
+export const EMBED_FILE = {
+  subset: true,
+  features: { mark: false, mkmk: false, abvm: false, blwm: false, dist: false },
+} as const;
+
 /** The font a text mark is drawn in, embedded into `out`. */
 export async function embedTextFont(
   out: PDFDocument,
@@ -59,7 +76,7 @@ export async function embedTextFont(
       const got = await files.load(f, style);
       if (got) {
         out.registerFontkit(got.fontkit as Parameters<PDFDocument['registerFontkit']>[0]);
-        return await out.embedFont(got.bytes, { subset: true });
+        return await out.embedFont(got.bytes, EMBED_FILE);
       }
     } catch {
       /* Helvetica, below: the save still completes */
