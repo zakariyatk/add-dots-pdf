@@ -98,7 +98,10 @@ function add(s) {
 
 /* the text and labels inside a piece of HTML */
 function fromHtml(h) {
-  for (const m of h.matchAll(/\s(?:title|aria-label|placeholder|data-label|data-head|data-sub|alt)="([^"]*)"/g)) add(m[1]);
+  for (const m of h.matchAll(
+    /\s(?:title|aria-label|placeholder|data-label|data-head|data-sub|alt)="([^"]*)"/g,
+  ))
+    add(m[1]);
   for (const m of h.matchAll(/>([^<>]+)</g)) add(m[1]);
 }
 
@@ -162,11 +165,13 @@ try {
         const el = n.parentElement;
         if (el && !el.closest(skip)) out.push(n.nodeValue);
       }
-      document.querySelectorAll('[title],[aria-label],[placeholder],[data-label],[data-head],[data-sub]').forEach((e) => {
-        if (e.parentElement && e.parentElement.closest(skip)) return;
-        for (const a of ['title', 'aria-label', 'placeholder', 'data-label', 'data-head', 'data-sub'])
-          if (e.getAttribute(a)) out.push(e.getAttribute(a));
-      });
+      document
+        .querySelectorAll('[title],[aria-label],[placeholder],[data-label],[data-head],[data-sub]')
+        .forEach((e) => {
+          if (e.parentElement && e.parentElement.closest(skip)) return;
+          for (const a of ['title', 'aria-label', 'placeholder', 'data-label', 'data-head', 'data-sub'])
+            if (e.getAttribute(a)) out.push(e.getAttribute(a));
+        });
       return out;
     });
     got.forEach(add);
