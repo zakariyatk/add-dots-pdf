@@ -66,7 +66,10 @@ export interface Rect {
 export function textRect(s: TextMark, measure: MeasureText): Rect {
   if (s.patch) return { x: s.patch.x, y: s.patch.y, w: s.patch.w, h: s.patch.h };
   /* area text: its frame, whatever the text in it */
-  if (s.aw && s.ah) return { x: s.a[0], y: s.a[1] + s.size - s.ah, w: s.aw, h: s.ah };
+  if (s.aw && s.ah) {
+    const h = s.fit ? Math.max(s.ah, fitHeight(s, measure)) : s.ah;
+    return { x: s.a[0], y: s.a[1] + s.size - h, w: s.aw, h };
+  }
   const lines = String(s.text).split('\n');
   let wid = 0;
   lines.forEach((l, li) => {
@@ -299,8 +302,10 @@ export function layoutText(s: TextMark, measure: MeasureText): TextMark & { ovf?
       }
     }
   }
-  /* as many lines as the frame's height holds, the first always */
+  /* as many lines as the frame's height holds, the first always; with Auto
+     Size the frame holds them all */
   const lines = laid.split('\n');
+  if (s.fit) return { ...s, text: laid, runs, ovf: false };
   const fit = Math.max(1, 1 + Math.floor((s.ah - s.size * 1.2) / leading(s) + 1e-6));
   let ovf = false;
   if (lines.length > fit) {
@@ -308,6 +313,15 @@ export function layoutText(s: TextMark, measure: MeasureText): TextMark & { ovf?
     laid = lines.slice(0, fit).join('\n');
   }
   return { ...s, text: laid, runs, ovf };
+}
+
+/** The height an area text frame needs to show all its text, wrapped in its
+    width: the first line's 120% of the size, then a leading for each line
+    after it (the inverse of what layoutText keeps). Point text: its own
+    height. */
+export function fitHeight(s: TextMark, measure: MeasureText): number {
+  const n = layoutText({ ...s, ah: s.ah || 1, fit: true }, measure).text.split('\n').length;
+  return Math.round((s.size * 1.2 + leading(s) * (n - 1)) * 100) / 100;
 }
 
 /** The two barb ends of an arrow head at b, for a line from a to b. */

@@ -2965,9 +2965,22 @@
       const c = textCorners(s)[1], v = vp.convertToViewportPoint(c[0], c[1]);
       const m = document.createElementNS(SVGNS, 'g');
       m.setAttribute('class', 'txovf');
-      m.innerHTML = '<title>More text than the frame holds: make it bigger to show it</title>' +
+      m.innerHTML = '<title>More text than the frame holds: click to make the frame fit it (Auto Size)</title>' +
         '<rect x="' + (v[0] - 12) + '" y="' + (v[1] - 3) + '" width="9" height="9"/>' +
         '<path d="M' + (v[0] - 7.5) + ' ' + (v[1] - 1) + 'v5M' + (v[0] - 10) + ' ' + (v[1] + 1.5) + 'h5"/>';
+      if (idx >= 0) {
+        m.style.cursor = 'pointer';
+        m.addEventListener('pointerdown', function (e) { e.stopPropagation(); e.preventDefault(); });
+        m.addEventListener('click', function (e) {
+          e.stopPropagation();
+          const sh = it.shapes[idx];
+          if (!sh || sh.locked) return;
+          snapshot();
+          sh.fit = true;
+          drawShapes(it); drawThumb(it); updateMeta();
+          toast('Auto Size on: the frame fits its text');
+        });
+      }
       g.appendChild(m);
     }
     return g;
@@ -3768,6 +3781,9 @@
       const aU = [x1, y2 - o.size];
       s.a = r ? rotPt(aU, c, r) : aU;
       s.aw = Math.round(w * 100) / 100; s.ah = Math.round(hh * 100) / 100;
+      /* the height sized by hand turns Auto Size off, as in Illustrator; a
+         side grip (the width only) keeps it, the frame growing as it reflows */
+      if (Math.abs(h[1] - f[1]) > 1e-6) delete s.fit;
     } else if (d.mode === 'size') {
       const c = rotCenter(o);
       const d1 = Math.hypot(p[0] - c[0], p[1] - c[1]);
@@ -7955,7 +7971,9 @@
       item = {
         t: 'text', a: [x1, top - size], text: '', size: size, c: S.color, f: S.font, b: S.bold, i: S.ital,
         u: S.underline, k: S.strike, align: S.align, bg: S.bg, bgOp: S.bgOp, patch: null,
-        aw: Math.round(Math.abs(br[0] - tl[0]) * 100) / 100, ah: Math.round(Math.abs(br[1] - tl[1]) * 100) / 100
+        aw: Math.round(Math.abs(br[0] - tl[0]) * 100) / 100, ah: Math.round(Math.abs(br[1] - tl[1]) * 100) / 100,
+        /* Auto Size: the frame grows to hold what is typed or pasted in */
+        fit: true
       };
       box = { left: frame.left, top: frame.top, width: frame.width, height: frame.height };
     } else {
@@ -8013,7 +8031,8 @@
       /* area text: the box is the frame, and the text wraps inside it */
       ta.classList.add('area');
       ta.style.width = (item.aw * S.scale) + 'px';
-      ta.style.minHeight = (item.ah * S.scale) + 'px';
+      /* the frame as tall as it shows (Auto Size: grown to its text) */
+      ta.style.minHeight = (textRect(item).h * S.scale) + 'px';
     } else {
       ta.style.minWidth = Math.max(isMobile() ? 150 : 90, box.width) + 'px';
       ta.style.minHeight = Math.max(box.height, editPx(item) * 1.35) + 'px';
@@ -11912,6 +11931,8 @@
     relayout: relayout, syncAll: syncAll, applyLayout: applyLayout,
     setTool: setTool, toggleTool: toggleTool, setCurrent: setCurrent,
     goTo: goTo, updateMeta: updateMeta,
+    /* a text mark's frame as the page shows it (area text: Auto Size grown) */
+    textRect: textRect,
     setRibbon: function (id) { setRibbon(id); },
     setRail: setRail, openSheet: openSheet,
     removeItem: removeItem, moveItem: moveItem, rotateItem: rotateItem,

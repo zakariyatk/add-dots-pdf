@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { layoutText, lineSpans, textRect, type TextMark } from '../src';
+import { fitHeight, layoutText, lineSpans, textRect, type TextMark } from '../src';
 
 /* Area text, wrapped in its frame (layoutText), measured here in a font
    where every character is half the size wide: 5pt at size 10. */
@@ -56,5 +56,24 @@ describe('area text', () => {
     const t = 'the quick brown fox jumps';
     expect(layoutText(mark(t, { aw: 60, ah: 200 }), measure).text.split('\n').length).toBe(3);
     expect(layoutText(mark(t, { aw: 200, ah: 200 }), measure).text.split('\n').length).toBe(1);
+  });
+
+  it('with Auto Size, holds every line pasted in, the frame growing to fit', () => {
+    const s = mark('one\ntwo\nthree\nfour', { aw: 100, ah: 25, fit: true });
+    const l = layoutText(s, measure);
+    expect(l.text).toBe('one\ntwo\nthree\nfour');
+    expect(l.ovf).toBe(false);
+    /* 12pt for the first line, 12 for each of the three after */
+    expect(fitHeight(s, measure)).toBe(48);
+    expect(textRect(s, measure)).toEqual({ x: 100, y: 462, w: 100, h: 48 });
+  });
+
+  it('with Auto Size, counts the lines wrapping makes, never shorter than drawn', () => {
+    const s = mark('aaa bbb ccc', { aw: 40, ah: 200, fit: true });
+    expect(fitHeight(s, measure)).toBe(24);
+    expect(fitHeight({ ...s, text: 'aaa' }, measure)).toBe(12);
+    expect(textRect(s, measure).h).toBe(200);
+    /* the frame's height left as it was holds what fits, the rest hidden */
+    expect(layoutText({ ...s, ah: 12, fit: false }, measure).ovf).toBe(true);
   });
 });

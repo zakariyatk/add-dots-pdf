@@ -2367,6 +2367,9 @@ body.has-typepanel #markPop #mpText { display: none !important }
 .markpop .tptog.on { background: var(--text); color: var(--chrome, #fff); border-color: var(--text) }
 .markpop .tpalign { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 2px }
 .markpop .tpalign .tptog { width: 100%; max-width: 32px }
+.markpop .tpfit { display: flex; align-items: center; gap: 6px; margin-top: 8px; font-size: 12px; cursor: pointer; user-select: none }
+.markpop .tpfit[hidden] { display: none }
+.markpop .tpfit input { margin: 0 }
 .rprops .markpop .mptype .tpgrid > *, .rprops .markpop .mptype .tpalign > * { flex: none; min-width: 0 }
 
 .markpop .mptype .tpstyle { width: 100% !important; max-width: none !important }

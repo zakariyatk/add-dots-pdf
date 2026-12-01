@@ -11,7 +11,8 @@
                 Each number takes typing, its up and down arrows, or a
                 preset from its menu.
    Paragraph  — align left, centre, right; justify with the last line
-                left, centred or right; justify all.
+                left, centred or right; justify all. For area text,
+                Auto Size: the frame grows to hold all its text (s.fit).
 
    Leading (s.lh) and tracking (s.tr) are the engine's (geometry.ts): the
    page, the editor and the saved PDF all lay the text out by them. A change
@@ -103,6 +104,8 @@
             return '<button type="button" class="tptog" data-align="' + a[0] + '" title="' + a[1] + '" aria-label="' + a[1] + '">' + svg('<path d="' + a[2] + '"/>') + '</button>';
           }).join('') +
         '</div>' +
+        '<label class="tpfit" id="tpFitRow" hidden title="The frame grows to hold all the text typed or pasted in, as Illustrator\'s Auto Size">' +
+          '<input type="checkbox" id="tpFit"> Auto Size frame</label>' +
       '</div>';
     /* where the plain row was, so the panel reads top to bottom as before */
     const old = $('mpText');
@@ -325,6 +328,17 @@
       });
     });
 
+    /* Auto Size, for area text: on, the frame grows to hold all its text; off,
+       it keeps the height it shows now, the text past it hidden */
+    $('tpFit').addEventListener('change', function () {
+      const on = this.checked;
+      edit(function (s) {
+        if (!(s.aw && s.ah)) return;
+        if (on) s.fit = true;
+        else { s.ah = X.textRect(s).h; delete s.fit; }
+      });
+    });
+
     /* ---------------- showing what the selection has ---------------- */
 
     function sync() {
@@ -345,6 +359,8 @@
       set('size', round1(s.size) + ' pt');
       set('lead', s.lh != null && s.lh > 0 ? round1(s.lh) + ' pt' : '(' + round1(s.size * 1.2) + ' pt)');
       set('track', String(s.tr || 0));
+      $('tpFitRow').hidden = !(s.aw && s.ah);
+      $('tpFit').checked = !!s.fit;
       $('tpUnder').classList.toggle('on', !!s.u);
       $('tpStrike').classList.toggle('on', !!s.k);
       sec.querySelectorAll('[data-align]').forEach(function (b) {
