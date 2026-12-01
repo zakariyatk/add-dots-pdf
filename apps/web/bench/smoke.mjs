@@ -1970,7 +1970,8 @@ try {
       tool: await page.evaluate(() => window.ADDPDF.S.tool),
     });
     /* as in Word: Bold on a selected word makes that word bold, not the box;
-       and the box keeps to one line, with no shadow, until Enter */
+       and the box, area text (the Type tool makes no other), wraps long text
+       inside its frame and grows down to hold it (Auto Size), with no shadow */
     if (opened) {
       await page.keyboard.press('End');
       await page.keyboard.press('ArrowLeft', { delay: 10 });
@@ -1978,7 +1979,7 @@ try {
       for (let k = 0; k < 5; k++) await page.keyboard.press('Shift+ArrowLeft');
       await page.keyboard.press('Control+b');
       await page.keyboard.press('End');
-      await page.keyboard.type(' and this goes on a good long way past the box without wrapping');
+      await page.keyboard.type(' and this goes on a good long way past the box, so it wraps');
       const look = await page.evaluate(() => {
         const el = document.querySelector('.texted .txed');
         const cs = getComputedStyle(el);
@@ -2002,6 +2003,7 @@ try {
           if (s)
             return {
               runs: s.runs,
+              fit: !!s.fit,
               bold: [...it.anno.querySelectorAll('text.tx')].map(
                 (e) => e.textContent + ':' + (e.getAttribute('font-weight') || ''),
               ),
@@ -2010,13 +2012,14 @@ try {
         return null;
       });
       check(
-        'Bold on a selection bolds only those words; the box stays one line, no shadow, not doubled',
+        'Bold on a selection bolds only those words; area text wraps in its frame and grows, no shadow, not doubled',
         !!got &&
-          JSON.stringify(got.runs) === JSON.stringify([{ n: 7 }, { n: 5, b: true }, { n: 66 }]) &&
+          JSON.stringify(got.runs) === JSON.stringify([{ n: 7 }, { n: 5, b: true }, { n: 62 }]) &&
           got.bold.includes('click:bold') &&
+          got.fit &&
           look.shadow === 'none' &&
-          look.ws === 'pre' &&
-          look.h < look.lh * 2 &&
+          look.ws === 'pre-wrap' &&
+          look.h >= look.lh * 2 &&
           look.under === 0,
         { got, look },
       );
