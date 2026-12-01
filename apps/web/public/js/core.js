@@ -747,7 +747,7 @@
   function capture() {
     const snap = S.items.map(function (it) {
       return {
-        ref: it, src: it.src, num: it.num, rot: it.rot, added: it.added,
+        ref: it, src: it.src, num: it.num, rot: it.rot, added: it.added, name: it.name || null,
         crop: it.crop ? { x: it.crop.x, y: it.crop.y, w: it.crop.w, h: it.crop.h } : null,
         shapes: it.shapes.map(function (s) { return Object.assign({}, s); })
       };
@@ -795,7 +795,7 @@
       const heavy = it.rot !== s.rot || content;
       if (content) { it.src = s.src; it.page = null; }
       it.num = s.num; it.rot = s.rot; it.added = s.added;
-      it.crop = s.crop; it.shapes = s.shapes;
+      it.crop = s.crop; it.shapes = s.shapes; it.name = s.name || null;
       if (heavy) { it.rendered = false; it.thumbDone = false; if (it.tl) it.tl.innerHTML = ''; }
       it.thumbDone = false;
       return it;
@@ -1043,7 +1043,8 @@
     S.items.forEach(function (it, i) {
       it.tick.textContent = String(i + 1).padStart(2, '0');
       it.box.setAttribute('aria-label', 'Page ' + (i + 1));
-      it.thumbNo.textContent = String(i + 1);
+      it.thumbNo.textContent = it.name ? (i + 1) + ' ' + it.name : String(i + 1);
+      it.thumbNo.title = it.name || '';
       it.box.classList.toggle('cropped', !!it.crop);
     });
     $('pageTotal').textContent = '/ ' + S.items.length;
@@ -1642,8 +1643,10 @@
      the marks run out over the pasteboard */
   function clipToCrop(it, w, h, c) {
     if (!c) { it.inner.style.removeProperty('--pclip'); return; }
-    it.inner.style.setProperty('--pclip', 'inset(' + c.top + 'px ' + Math.max(0, w - c.left - c.width) + 'px ' +
-      Math.max(0, h - c.top - c.height) + 'px ' + c.left + 'px)');
+    /* an artboard made bigger than the page (resizeBoard) has nothing to cut
+       on the sides it grew past */
+    it.inner.style.setProperty('--pclip', 'inset(' + Math.max(0, c.top) + 'px ' + Math.max(0, w - c.left - c.width) + 'px ' +
+      Math.max(0, h - c.top - c.height) + 'px ' + Math.max(0, c.left) + 'px)');
   }
   /* the page whose pasteboard holds this point of the screen */
   function boardItemAt(x, y) {
@@ -2965,9 +2968,22 @@
       const c = textCorners(s)[1], v = vp.convertToViewportPoint(c[0], c[1]);
       const m = document.createElementNS(SVGNS, 'g');
       m.setAttribute('class', 'txovf');
-      m.innerHTML = '<title>More text than the frame holds: make it bigger to show it</title>' +
+      m.innerHTML = '<title>More text than the frame holds: click to make the frame fit it (Auto Size)</title>' +
         '<rect x="' + (v[0] - 12) + '" y="' + (v[1] - 3) + '" width="9" height="9"/>' +
         '<path d="M' + (v[0] - 7.5) + ' ' + (v[1] - 1) + 'v5M' + (v[0] - 10) + ' ' + (v[1] + 1.5) + 'h5"/>';
+      if (idx >= 0) {
+        m.style.cursor = 'pointer';
+        m.addEventListener('pointerdown', function (e) { e.stopPropagation(); e.preventDefault(); });
+        m.addEventListener('click', function (e) {
+          e.stopPropagation();
+          const sh = it.shapes[idx];
+          if (!sh || sh.locked) return;
+          snapshot();
+          sh.fit = true;
+          drawShapes(it); drawThumb(it); updateMeta();
+          toast('Auto Size on: the frame fits its text');
+        });
+      }
       g.appendChild(m);
     }
     return g;
@@ -3768,6 +3784,9 @@
       const aU = [x1, y2 - o.size];
       s.a = r ? rotPt(aU, c, r) : aU;
       s.aw = Math.round(w * 100) / 100; s.ah = Math.round(hh * 100) / 100;
+      /* the height sized by hand turns Auto Size off, as in Illustrator; a
+         side grip (the width only) keeps it, the frame growing as it reflows */
+      if (Math.abs(h[1] - f[1]) > 1e-6) delete s.fit;
     } else if (d.mode === 'size') {
       const c = rotCenter(o);
       const d1 = Math.hypot(p[0] - c[0], p[1] - c[1]);
@@ -4830,6 +4849,7 @@
           const fr = pend.frame;
           fr.el.remove();
           /* too small to be meant as a frame: a click, point text */
+          /* too small to mean a frame: a click, which makes one of its own */
           if (fr.width < 12 || fr.height < 12) openEditor(it, pend.at, -1);
           else openEditor(it, null, -1, false, fr);
         } else if (pend.text) openEditor(it, pend.at, -1);
@@ -7487,6 +7507,7 @@
         return {
           s: it.src ? it.src.id : null, num: it.num, rot: it.rot || 0, added: !!it.added,
           crop: it.crop ? { x: it.crop.x, y: it.crop.y, w: it.crop.w, h: it.crop.h } : null,
+          name: it.name || null,
           shapes: (it.shapes || []).map(function (sh) { return Object.assign({}, sh); })
         };
       }),
@@ -7555,6 +7576,7 @@
       if (!src || i.num < 1 || i.num > src.doc.numPages) return;
       const it = newItem(src, i.num, i.rot || 0, !!i.added);
       it.crop = i.crop || null;
+      if (typeof i.name === 'string' && i.name.trim()) it.name = i.name.trim().slice(0, 120);
       if (i.fields && typeof i.fields === 'object') it.fields = i.fields;
       it.shapes = (Array.isArray(i.shapes) ? i.shapes : []).filter(function (sh) {
         return sh && typeof sh === 'object' && typeof sh.t === 'string';
@@ -7934,10 +7956,23 @@
      rather than replace it */
   /* frame: a new area text frame, dragged with the Type tool ({left, top,
      width, height} on the page as shown) */
+  /* New text is always area text: a click (or a tap) without a drag makes a
+     frame too, from the point clicked, AREA_W points wide (less near the
+     page's right edge) and one line tall; Auto Size grows it as lines are
+     typed or pasted in. */
+  const AREA_W = 240;
+  function clickFrame(vp, pt) {
+    const size = S.size, sc = S.scale;
+    const room = (vp.width - pt[0]) / sc - 18;
+    const w = Math.max(size * 6, Math.min(AREA_W, room));
+    return { left: pt[0], top: pt[1], width: w * sc, height: size * 1.2 * sc };
+  }
   function openEditor(it, pt, idx, caretEnd, frame) {
     if (S.editing) closeEditor(true);
     const vp = it.vp;
     if (!vp) return;
+    /* on the page's own text, the Type tool edits that line (below) */
+    if (idx < 0 && !frame && pt && !lineUnder(it, pt[0], pt[1])) frame = clickFrame(vp, pt);
 
     let item, box;
     if (idx >= 0) {
@@ -7955,7 +7990,9 @@
       item = {
         t: 'text', a: [x1, top - size], text: '', size: size, c: S.color, f: S.font, b: S.bold, i: S.ital,
         u: S.underline, k: S.strike, align: S.align, bg: S.bg, bgOp: S.bgOp, patch: null,
-        aw: Math.round(Math.abs(br[0] - tl[0]) * 100) / 100, ah: Math.round(Math.abs(br[1] - tl[1]) * 100) / 100
+        aw: Math.round(Math.abs(br[0] - tl[0]) * 100) / 100, ah: Math.round(Math.abs(br[1] - tl[1]) * 100) / 100,
+        /* Auto Size: the frame grows to hold what is typed or pasted in */
+        fit: true
       };
       box = { left: frame.left, top: frame.top, width: frame.width, height: frame.height };
     } else {
@@ -7980,13 +8017,8 @@
         box = b;
         $('txSize').value = item.size;
       } else {
-        const size = S.size;
-        const base = vp.convertToPdfPoint(pt[0], pt[1] + size * S.scale * 0.82);
-        item = {
-          t: 'text', a: base, text: '', size: size, c: S.color, f: S.font, b: S.bold, i: S.ital,
-          u: S.underline, k: S.strike, align: S.align, bg: S.bg, bgOp: S.bgOp, patch: null
-        };
-        box = { left: pt[0], top: pt[1], width: Math.max(160, size * S.scale * 10), height: size * S.scale * 1.5 };
+        /* not reached: a click off the page's text made a frame above */
+        return;
       }
     }
 
@@ -8013,7 +8045,8 @@
       /* area text: the box is the frame, and the text wraps inside it */
       ta.classList.add('area');
       ta.style.width = (item.aw * S.scale) + 'px';
-      ta.style.minHeight = (item.ah * S.scale) + 'px';
+      /* the frame as tall as it shows (Auto Size: grown to its text) */
+      ta.style.minHeight = (textRect(item).h * S.scale) + 'px';
     } else {
       ta.style.minWidth = Math.max(isMobile() ? 150 : 90, box.width) + 'px';
       ta.style.minHeight = Math.max(box.height, editPx(item) * 1.35) + 'px';
@@ -8355,6 +8388,53 @@
     }
     S.items.forEach(function (x) { x.box.classList.toggle('cropped', !!x.crop); });
     relayout().then(function () { drawVisibleThumbs(); updateMeta(); });
+  }
+
+  /* ---------------- the artboard: its size and its name ----------------
+     As Illustrator's Artboard Options: the page made w × h points as it is
+     shown (turned or not), from a reference point that stays put (ref:
+     [0, 0] the top left, [0.5, 0.5] the centre, [1, 1] the bottom right).
+     It is the page's crop box, so it can be smaller than the page (the
+     rest cut off, as Crop does) or bigger (blank room added round it);
+     the saved PDF's page is that size (save.ts sets its media box). */
+  function boardView(it) {
+    const v1 = it.page.getViewport({ scale: 1, rotation: it.page.rotate + it.rot });
+    return { v1: v1, c: cropRectIn(v1, it.crop) || { left: 0, top: 0, width: v1.width, height: v1.height } };
+  }
+  async function resizeBoard(it, w, h, ref, all) {
+    if (!it || !it.page || !(w >= 1) || !(h >= 1)) return false;
+    w = Math.min(w, 14400); h = Math.min(h, 14400);
+    ref = ref || [0.5, 0.5];
+    if (all) await ensureAllPages();
+    snapshot();
+    (all ? S.items : [it]).forEach(function (x) {
+      if (!x.page) return;
+      const b = boardView(x), c = b.c;
+      const left = c.left + (c.width - w) * ref[0], top = c.top + (c.height - h) * ref[1];
+      const p = b.v1.convertToPdfPoint(left, top), q = b.v1.convertToPdfPoint(left + w, top + h);
+      const r2 = function (v) { return Math.round(v * 100) / 100; };
+      const r = { x: r2(Math.min(p[0], q[0])), y: r2(Math.min(p[1], q[1])), w: r2(Math.abs(q[0] - p[0])), h: r2(Math.abs(q[1] - p[1])) };
+      /* back to the page's own box: no crop at all */
+      const v = x.page.view;
+      const same = Math.abs(r.x - v[0]) < 0.01 && Math.abs(r.y - v[1]) < 0.01 &&
+        Math.abs(r.w - (v[2] - v[0])) < 0.01 && Math.abs(r.h - (v[3] - v[1])) < 0.01;
+      x.crop = same ? null : r;
+      x.thumbDone = false;
+      if (x.box) x.box.classList.toggle('cropped', !!x.crop);
+    });
+    await relayout();
+    drawVisibleThumbs(); updateMeta();
+    EXT.emit('meta');
+    return true;
+  }
+  function renameBoard(it, name) {
+    if (!it) return;
+    const v = String(name == null ? '' : name).replace(/\s+/g, ' ').trim().slice(0, 120) || null;
+    if ((it.name || null) === v) return;
+    snapshot();
+    it.name = v;
+    syncAll();
+    EXT.emit('meta');
   }
 
   function resetCrop(allPages) {
@@ -11912,6 +11992,11 @@
     relayout: relayout, syncAll: syncAll, applyLayout: applyLayout,
     setTool: setTool, toggleTool: toggleTool, setCurrent: setCurrent,
     goTo: goTo, updateMeta: updateMeta,
+    /* the artboard (Properties): its size as shown, in points, and its name */
+    boardSize: function (it) { if (!it || !it.page) return null; const c = boardView(it).c; return { w: c.width, h: c.height }; },
+    resizeBoard: resizeBoard, renameBoard: renameBoard,
+    /* a text mark's frame as the page shows it (area text: Auto Size grown) */
+    textRect: textRect,
     setRibbon: function (id) { setRibbon(id); },
     setRail: setRail, openSheet: openSheet,
     removeItem: removeItem, moveItem: moveItem, rotateItem: rotateItem,

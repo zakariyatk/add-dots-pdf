@@ -2370,7 +2370,7 @@
   "txctl mplook",
   "TXT",
   "Type",
-  "Type (T): click for point text, drag for a text frame",
+  "Type (T): click or drag for a text frame",
   "Type a task, or drop a PDF anywhere on this page.",
   "Type a URL first",
   "Type at least two characters",

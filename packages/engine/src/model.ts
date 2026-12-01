@@ -131,6 +131,11 @@ export interface TextMark extends MarkBase {
       its left is s.a[0]. */
   aw?: number | null;
   ah?: number | null;
+  /** Area text's Auto Size, as Illustrator's: the frame grows down as lines
+      are typed or pasted in, so none is ever hidden; it is never shorter
+      than `ah`, the height drawn (textRect, fitHeight). Sizing the frame's
+      height by hand turns it off. */
+  fit?: boolean | null;
 }
 
 /** One page in the editor: page `num` (1-based) of `src`, plus what was done to it. */
