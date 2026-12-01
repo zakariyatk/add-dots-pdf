@@ -4846,6 +4846,7 @@
           const fr = pend.frame;
           fr.el.remove();
           /* too small to be meant as a frame: a click, point text */
+          /* too small to mean a frame: a click, which makes one of its own */
           if (fr.width < 12 || fr.height < 12) openEditor(it, pend.at, -1);
           else openEditor(it, null, -1, false, fr);
         } else if (pend.text) openEditor(it, pend.at, -1);
@@ -7950,10 +7951,23 @@
      rather than replace it */
   /* frame: a new area text frame, dragged with the Type tool ({left, top,
      width, height} on the page as shown) */
+  /* New text is always area text: a click (or a tap) without a drag makes a
+     frame too, from the point clicked, AREA_W points wide (less near the
+     page's right edge) and one line tall; Auto Size grows it as lines are
+     typed or pasted in. */
+  const AREA_W = 240;
+  function clickFrame(vp, pt) {
+    const size = S.size, sc = S.scale;
+    const room = (vp.width - pt[0]) / sc - 18;
+    const w = Math.max(size * 6, Math.min(AREA_W, room));
+    return { left: pt[0], top: pt[1], width: w * sc, height: size * 1.2 * sc };
+  }
   function openEditor(it, pt, idx, caretEnd, frame) {
     if (S.editing) closeEditor(true);
     const vp = it.vp;
     if (!vp) return;
+    /* on the page's own text, the Type tool edits that line (below) */
+    if (idx < 0 && !frame && pt && !lineUnder(it, pt[0], pt[1])) frame = clickFrame(vp, pt);
 
     let item, box;
     if (idx >= 0) {
@@ -7998,13 +8012,8 @@
         box = b;
         $('txSize').value = item.size;
       } else {
-        const size = S.size;
-        const base = vp.convertToPdfPoint(pt[0], pt[1] + size * S.scale * 0.82);
-        item = {
-          t: 'text', a: base, text: '', size: size, c: S.color, f: S.font, b: S.bold, i: S.ital,
-          u: S.underline, k: S.strike, align: S.align, bg: S.bg, bgOp: S.bgOp, patch: null
-        };
-        box = { left: pt[0], top: pt[1], width: Math.max(160, size * S.scale * 10), height: size * S.scale * 1.5 };
+        /* not reached: a click off the page's text made a frame above */
+        return;
       }
     }
 
