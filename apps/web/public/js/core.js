@@ -747,7 +747,7 @@
   function capture() {
     const snap = S.items.map(function (it) {
       return {
-        ref: it, src: it.src, num: it.num, rot: it.rot, added: it.added,
+        ref: it, src: it.src, num: it.num, rot: it.rot, added: it.added, name: it.name || null,
         crop: it.crop ? { x: it.crop.x, y: it.crop.y, w: it.crop.w, h: it.crop.h } : null,
         shapes: it.shapes.map(function (s) { return Object.assign({}, s); })
       };
@@ -795,7 +795,7 @@
       const heavy = it.rot !== s.rot || content;
       if (content) { it.src = s.src; it.page = null; }
       it.num = s.num; it.rot = s.rot; it.added = s.added;
-      it.crop = s.crop; it.shapes = s.shapes;
+      it.crop = s.crop; it.shapes = s.shapes; it.name = s.name || null;
       if (heavy) { it.rendered = false; it.thumbDone = false; if (it.tl) it.tl.innerHTML = ''; }
       it.thumbDone = false;
       return it;
@@ -1043,7 +1043,8 @@
     S.items.forEach(function (it, i) {
       it.tick.textContent = String(i + 1).padStart(2, '0');
       it.box.setAttribute('aria-label', 'Page ' + (i + 1));
-      it.thumbNo.textContent = String(i + 1);
+      it.thumbNo.textContent = it.name ? (i + 1) + ' ' + it.name : String(i + 1);
+      it.thumbNo.title = it.name || '';
       it.box.classList.toggle('cropped', !!it.crop);
     });
     $('pageTotal').textContent = '/ ' + S.items.length;
@@ -1642,8 +1643,10 @@
      the marks run out over the pasteboard */
   function clipToCrop(it, w, h, c) {
     if (!c) { it.inner.style.removeProperty('--pclip'); return; }
-    it.inner.style.setProperty('--pclip', 'inset(' + c.top + 'px ' + Math.max(0, w - c.left - c.width) + 'px ' +
-      Math.max(0, h - c.top - c.height) + 'px ' + c.left + 'px)');
+    /* an artboard made bigger than the page (resizeBoard) has nothing to cut
+       on the sides it grew past */
+    it.inner.style.setProperty('--pclip', 'inset(' + Math.max(0, c.top) + 'px ' + Math.max(0, w - c.left - c.width) + 'px ' +
+      Math.max(0, h - c.top - c.height) + 'px ' + Math.max(0, c.left) + 'px)');
   }
   /* the page whose pasteboard holds this point of the screen */
   function boardItemAt(x, y) {
@@ -7504,6 +7507,7 @@
         return {
           s: it.src ? it.src.id : null, num: it.num, rot: it.rot || 0, added: !!it.added,
           crop: it.crop ? { x: it.crop.x, y: it.crop.y, w: it.crop.w, h: it.crop.h } : null,
+          name: it.name || null,
           shapes: (it.shapes || []).map(function (sh) { return Object.assign({}, sh); })
         };
       }),
@@ -7572,6 +7576,7 @@
       if (!src || i.num < 1 || i.num > src.doc.numPages) return;
       const it = newItem(src, i.num, i.rot || 0, !!i.added);
       it.crop = i.crop || null;
+      if (typeof i.name === 'string' && i.name.trim()) it.name = i.name.trim().slice(0, 120);
       if (i.fields && typeof i.fields === 'object') it.fields = i.fields;
       it.shapes = (Array.isArray(i.shapes) ? i.shapes : []).filter(function (sh) {
         return sh && typeof sh === 'object' && typeof sh.t === 'string';
@@ -8383,6 +8388,53 @@
     }
     S.items.forEach(function (x) { x.box.classList.toggle('cropped', !!x.crop); });
     relayout().then(function () { drawVisibleThumbs(); updateMeta(); });
+  }
+
+  /* ---------------- the artboard: its size and its name ----------------
+     As Illustrator's Artboard Options: the page made w × h points as it is
+     shown (turned or not), from a reference point that stays put (ref:
+     [0, 0] the top left, [0.5, 0.5] the centre, [1, 1] the bottom right).
+     It is the page's crop box, so it can be smaller than the page (the
+     rest cut off, as Crop does) or bigger (blank room added round it);
+     the saved PDF's page is that size (save.ts sets its media box). */
+  function boardView(it) {
+    const v1 = it.page.getViewport({ scale: 1, rotation: it.page.rotate + it.rot });
+    return { v1: v1, c: cropRectIn(v1, it.crop) || { left: 0, top: 0, width: v1.width, height: v1.height } };
+  }
+  async function resizeBoard(it, w, h, ref, all) {
+    if (!it || !it.page || !(w >= 1) || !(h >= 1)) return false;
+    w = Math.min(w, 14400); h = Math.min(h, 14400);
+    ref = ref || [0.5, 0.5];
+    if (all) await ensureAllPages();
+    snapshot();
+    (all ? S.items : [it]).forEach(function (x) {
+      if (!x.page) return;
+      const b = boardView(x), c = b.c;
+      const left = c.left + (c.width - w) * ref[0], top = c.top + (c.height - h) * ref[1];
+      const p = b.v1.convertToPdfPoint(left, top), q = b.v1.convertToPdfPoint(left + w, top + h);
+      const r2 = function (v) { return Math.round(v * 100) / 100; };
+      const r = { x: r2(Math.min(p[0], q[0])), y: r2(Math.min(p[1], q[1])), w: r2(Math.abs(q[0] - p[0])), h: r2(Math.abs(q[1] - p[1])) };
+      /* back to the page's own box: no crop at all */
+      const v = x.page.view;
+      const same = Math.abs(r.x - v[0]) < 0.01 && Math.abs(r.y - v[1]) < 0.01 &&
+        Math.abs(r.w - (v[2] - v[0])) < 0.01 && Math.abs(r.h - (v[3] - v[1])) < 0.01;
+      x.crop = same ? null : r;
+      x.thumbDone = false;
+      if (x.box) x.box.classList.toggle('cropped', !!x.crop);
+    });
+    await relayout();
+    drawVisibleThumbs(); updateMeta();
+    EXT.emit('meta');
+    return true;
+  }
+  function renameBoard(it, name) {
+    if (!it) return;
+    const v = String(name == null ? '' : name).replace(/\s+/g, ' ').trim().slice(0, 120) || null;
+    if ((it.name || null) === v) return;
+    snapshot();
+    it.name = v;
+    syncAll();
+    EXT.emit('meta');
   }
 
   function resetCrop(allPages) {
@@ -11940,6 +11992,9 @@
     relayout: relayout, syncAll: syncAll, applyLayout: applyLayout,
     setTool: setTool, toggleTool: toggleTool, setCurrent: setCurrent,
     goTo: goTo, updateMeta: updateMeta,
+    /* the artboard (Properties): its size as shown, in points, and its name */
+    boardSize: function (it) { if (!it || !it.page) return null; const c = boardView(it).c; return { w: c.width, h: c.height }; },
+    resizeBoard: resizeBoard, renameBoard: renameBoard,
     /* a text mark's frame as the page shows it (area text: Auto Size grown) */
     textRect: textRect,
     setRibbon: function (id) { setRibbon(id); },

@@ -10,7 +10,9 @@
    fills the panel when nothing is selected:
 
    Nothing selected — Document (its file, pages and units), Artboard (the
-              page in view: its size, turning it, the pasteboard, Crop),
+              page in view, as Illustrator's Artboard Options: its name,
+              its size by preset or by W and H from a reference point,
+              portrait or landscape, turning it, the pasteboard, Crop),
               Background (the canvas colour round the pages), Rulers &
               Grids, Guides, Snap Options, Preferences (the Keyboard
               Increment), and Quick Actions (Select All).
@@ -47,6 +49,11 @@
 
   function get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
   function set(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* this session only */ } }
+  /* the artboard presets, in points (portrait; landscape turns them) */
+  const BOARDS = [
+    ['a5', 'A5', 419.53, 595.28], ['a4', 'A4', 595.28, 841.89], ['a3', 'A3', 841.89, 1190.55],
+    ['letter', 'Letter', 612, 792], ['legal', 'Legal', 612, 1008], ['tabloid', 'Tabloid', 792, 1224]
+  ];
   function esc(t) { return String(t).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
 
   X.on('ready', function () {
@@ -230,8 +237,32 @@
         '<label class="pprow"><span>Units</span><select id="pdUnits" aria-label="Units: rulers, Transform and Move"></select></label>' +
       '</div></section>' +
       '<section class="ppsec"><div class="pphd">Artboard <span class="ppsub" id="pdPageNo"></span></div><div class="ppbody">' +
-        row('Size', '<span id="pdSize"></span>') +
-        row('Orientation', '<span id="pdOrient"></span>') +
+        '<label class="pprow"><span>Name</span><input type="text" id="pdAbName" class="ppname" maxlength="120" autocomplete="off" spellcheck="false" aria-label="Artboard name"></label>' +
+        '<label class="pprow"><span>Preset</span><select id="pdAbPreset" aria-label="Artboard size preset">' +
+          '<option value="">Custom</option>' +
+          BOARDS.map(function (b) { return '<option value="' + b[0] + '">' + b[1] + '</option>'; }).join('') +
+        '</select></label>' +
+        '<div class="ppabsize">' +
+          '<div class="ppref" id="pdAbRef" role="radiogroup" aria-label="Reference point: the point that stays put as the size changes">' +
+            [0, 0.5, 1].map(function (y) {
+              return [0, 0.5, 1].map(function (x) {
+                return '<button type="button" role="radio" data-ref="' + x + ',' + y + '" aria-label="Reference point ' +
+                  ['top', 'middle', 'bottom'][y * 2] + ' ' + ['left', 'centre', 'right'][x * 2] + '"></button>';
+              }).join('');
+            }).join('') +
+          '</div>' +
+          '<div class="ppwh">' +
+            '<label class="pprow"><span>W</span><span class="unit"><input id="pdAbW" inputmode="decimal" autocomplete="off" aria-label="Artboard width"><em class="pdAbU"></em></span></label>' +
+            '<label class="pprow"><span>H</span><span class="unit"><input id="pdAbH" inputmode="decimal" autocomplete="off" aria-label="Artboard height"><em class="pdAbU"></em></span></label>' +
+          '</div>' +
+        '</div>' +
+        '<div class="pprow"><span>Orientation</span><div class="pporient" role="group" aria-label="Orientation">' +
+          '<button type="button" class="ppb" id="pdAbPort" title="Portrait: taller than wide" aria-label="Portrait"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="3.5" width="10" height="17" rx="1"/></svg></button>' +
+          '<button type="button" class="ppb" id="pdAbLand" title="Landscape: wider than tall" aria-label="Landscape"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="7" width="17" height="10" rx="1"/></svg></button>' +
+        '</div></div>' +
+        '<div class="ppbtns">' +
+          '<button type="button" class="btn ppb" id="pdAbAll" title="Make every page this artboard\'s size, from the same reference point">Size all pages</button>' +
+        '</div>' +
         '<div class="ppbtns">' +
           '<button type="button" class="btn ppb" id="pdRotL" title="Turn this page a quarter to the left">⟲ 90°</button>' +
           '<button type="button" class="btn ppb" id="pdRotR" title="Turn this page a quarter to the right">⟳ 90°</button>' +
@@ -296,12 +327,7 @@
       q('pdPages').textContent = String(S.items.length);
       q('pdUnits').value = unit();
       q('pdPageNo').textContent = it ? 'Page ' + (S.items.indexOf(it) + 1) : '';
-      const vp = it && it.vp;
-      if (vp) {
-        const w = vp.width / vp.scale, h = vp.height / vp.scale;
-        q('pdSize').textContent = len(w) + ' × ' + len(h) + ' ' + unit();
-        q('pdOrient').textContent = Math.abs(w - h) < 0.5 ? 'Square' : w > h ? 'Landscape' : 'Portrait';
-      } else { q('pdSize').textContent = '—'; q('pdOrient').textContent = '—'; }
+      paintBoard(it);
       q('pdBoard').checked = !!S.board;
       q('pdRulers').checked = !!(X.rulers && X.rulers.on());
       q('pdGrid').checked = !!(X.grid && X.grid.shown());
@@ -326,6 +352,56 @@
     }
     X.propsDoc = { paint: paintDoc, el: doc };
 
+    /* ---------------- the artboard: name and size ---------------- */
+    let boardRef = [0.5, 0.5];
+    function paintBoard(it) {
+      const sz = it && X.boardSize ? X.boardSize(it) : null;
+      const nm = q('pdAbName');
+      if (document.activeElement !== nm) nm.value = it && it.name ? it.name : '';
+      nm.placeholder = it ? 'Page ' + (S.items.indexOf(it) + 1) : '';
+      nm.disabled = !it;
+      ['pdAbW', 'pdAbH', 'pdAbPreset', 'pdAbPort', 'pdAbLand', 'pdAbAll'].forEach(function (id) { q(id).disabled = !sz; });
+      doc.querySelectorAll('.pdAbU').forEach(function (e) { e.textContent = unit(); });
+      if (!sz) { q('pdAbW').value = q('pdAbH').value = ''; return; }
+      if (document.activeElement !== q('pdAbW')) q('pdAbW').value = len(sz.w);
+      if (document.activeElement !== q('pdAbH')) q('pdAbH').value = len(sz.h);
+      const hit = BOARDS.filter(function (b) {
+        return (Math.abs(b[2] - sz.w) < 1 && Math.abs(b[3] - sz.h) < 1) || (Math.abs(b[3] - sz.w) < 1 && Math.abs(b[2] - sz.h) < 1);
+      })[0];
+      q('pdAbPreset').value = hit ? hit[0] : '';
+      const sq = Math.abs(sz.w - sz.h) < 0.5;
+      q('pdAbPort').classList.toggle('on', !sq && sz.h > sz.w);
+      q('pdAbLand').classList.toggle('on', !sq && sz.w > sz.h);
+      doc.querySelectorAll('[data-ref]').forEach(function (b) {
+        const on = b.dataset.ref === boardRef.join(',');
+        b.classList.toggle('on', on);
+        b.setAttribute('aria-checked', on ? 'true' : 'false');
+      });
+    }
+    function resize(w, h, all) {
+      const it = page();
+      if (!it || !X.resizeBoard) return;
+      X.resizeBoard(it, w, h, boardRef, all).then(function (ok) {
+        if (ok) X.toast(all ? 'Every page resized' : 'Artboard resized');
+        paintDoc();
+      });
+    }
+    /* W or H typed: a length in any unit (210 mm, 8.5 in), the other kept */
+    function commitSize(el) {
+      const it = page(), sz = it && X.boardSize ? X.boardSize(it) : null;
+      if (!sz) return;
+      const was = el.id === 'pdAbW' ? sz.w : sz.h;
+      const v = X.parseLen ? X.parseLen(el.value, was) : parseFloat(el.value);
+      if (v == null || !(v >= 1)) { X.toast('The artboard: a length above 0, such as 210 mm or 8.5 in', true); paintDoc(); return; }
+      if (Math.abs(v - was) < 0.005) { paintDoc(); return; }
+      if (el.id === 'pdAbW') resize(v, sz.h); else resize(sz.w, v);
+    }
+    function commitName(el) {
+      const it = page();
+      if (it && X.renameBoard) X.renameBoard(it, el.value);
+      paintDoc();
+    }
+
     /* the canvas colour, kept for next time */
     function setCanvas(v) {
       if (v) document.body.dataset.canvas = v; else delete document.body.dataset.canvas;
@@ -342,6 +418,14 @@
       else if (id === 'pdGridSnap' && X.grid) X.grid.setSnap(e.target.checked);
       else if (id === 'pdSnap') { const b = snapBtn(); if (b && b.classList.contains('on') !== e.target.checked) b.click(); }
       else if (id === 'mvInc') commitInc(e.target);
+      else if (id === 'pdAbW' || id === 'pdAbH') { if (!e.target.dataset.done) commitSize(e.target); return; }
+      else if (id === 'pdAbName') { if (!e.target.dataset.done) commitName(e.target); return; }
+      else if (id === 'pdAbPreset' && e.target.value) {
+        const b = BOARDS.filter(function (x) { return x[0] === e.target.value; })[0], sz = X.boardSize(page());
+        /* the preset keeps the orientation the artboard has */
+        if (b && sz) { if (sz.w > sz.h) resize(b[3], b[2]); else resize(b[2], b[3]); }
+        return;
+      }
       setTimeout(paintDoc, 0);
     });
     function commitInc(el) {
@@ -353,14 +437,31 @@
     doc.addEventListener('keydown', function (e) {
       if (!e.target.matches('input')) return;
       e.stopPropagation();
-      if (e.key === 'Enter') { e.preventDefault(); commitInc(e.target); e.target.dataset.done = '1'; e.target.blur(); delete e.target.dataset.done; }
-      else if (e.key === 'Escape') { e.preventDefault(); e.target.value = len(X.nudgeIncrement()); e.target.blur(); }
+      const id = e.target.id;
+      const commit = id === 'mvInc' ? commitInc : id === 'pdAbName' ? commitName : id === 'pdAbW' || id === 'pdAbH' ? commitSize : null;
+      if (!commit) return;
+      if (e.key === 'Enter') { e.preventDefault(); commit(e.target); e.target.dataset.done = '1'; e.target.blur(); delete e.target.dataset.done; }
+      else if (e.key === 'Escape') {
+        e.preventDefault();
+        e.target.dataset.done = '1';
+        if (id === 'mvInc') e.target.value = len(X.nudgeIncrement());
+        e.target.blur(); delete e.target.dataset.done;
+        paintDoc();
+      }
     });
     doc.addEventListener('click', function (e) {
       const b = e.target.closest('button');
       if (!b || b.disabled) return;
       const it = page(), i = it ? S.items.indexOf(it) : -1;
       if (b.dataset.canvas != null) setCanvas(b.dataset.canvas);
+      else if (b.dataset.ref) { boardRef = b.dataset.ref.split(',').map(Number); }
+      else if ((b.id === 'pdAbPort' || b.id === 'pdAbLand') && it) {
+        const sz = X.boardSize(it);
+        const land = b.id === 'pdAbLand';
+        if (sz && Math.abs(sz.w - sz.h) >= 0.5 && (sz.w > sz.h) !== land) resize(sz.h, sz.w);
+        return;
+      }
+      else if (b.id === 'pdAbAll' && it) { const sz = X.boardSize(it); if (sz) resize(sz.w, sz.h, true); return; }
       else if (b.id === 'pdRotL' && i >= 0) X.rotateItem(i, -90);
       else if (b.id === 'pdRotR' && i >= 0) X.rotateItem(i, 90);
       else if (b.id === 'pdCrop') X.setTool('crop');
