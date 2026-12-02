@@ -88,6 +88,9 @@ export interface PageFont {
     where the last run ended. A field left out is the mark's own. */
 export interface StyleRun {
   n: number;
+  /** a font and size of its own, for part of the text (Character, on a selection) */
+  f?: FontFamily;
+  size?: number;
   c?: string;
   b?: boolean;
   i?: boolean;

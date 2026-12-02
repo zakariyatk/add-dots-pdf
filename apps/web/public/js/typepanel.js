@@ -141,7 +141,7 @@
       if (menuFor && menuFor.k === k) { closeMenu(); return; }
       closeMenu();
       const t = texts();
-      const now = !t ? null : k === 'size' ? String(round1(t.s.size))
+      const now = !t ? null : k === 'size' ? (t.s.size ? String(round1(t.s.size)) : null)
         : k === 'lead' ? (t.s.lh != null && t.s.lh > 0 ? String(round1(t.s.lh)) : 'auto') : String(t.s.tr || 0);
       menu.innerHTML = PRESETS[k].map(function (o) {
         return '<div class="tpmi' + (o[0] === now ? ' cur' : '') + '" role="option" data-v="' + o[0] + '" aria-selected="' +
@@ -184,11 +184,22 @@
       if (S.tool !== 'select' || !S.sel || !S.sel.it) return null;
       const it = S.sel.it;
       const idx = X.selList().filter(function (i) { const s = it.shapes[i]; return s && s.t === 'text' && !s.locked; });
-      return idx.length ? { it: it, idx: idx, s: it.shapes[S.sel.i] && it.shapes[S.sel.i].t === 'text' ? it.shapes[S.sel.i] : it.shapes[idx[0]] } : null;
+      if (!idx.length) return null;
+      let s = it.shapes[S.sel.i] && it.shapes[S.sel.i].t === 'text' ? it.shapes[S.sel.i] : it.shapes[idx[0]];
+      /* the text open in its box: the words selected in it, as Illustrator's
+         Character panel shows them (a value they do not share: null, Mixed) */
+      const look = X.textLook ? X.textLook() : null;
+      if (look) {
+        s = Object.assign({}, S.editing.item, look);
+        return { it: it, idx: idx, s: s, look: look };
+      }
+      return { it: it, idx: idx, s: s };
     }
     function edit(fn) {
       const t = texts();
       if (!t) return;
+      /* on the words selected in the open box, written when it closes */
+      if (t.look && X.editOpenText && X.editOpenText(fn)) { sync(); return; }
       X.snapshot();
       t.idx.forEach(function (i) { fn(t.it.shapes[i]); });
       X.drawShapes(t.it);
@@ -198,6 +209,8 @@
       sync();
     }
     const round1 = function (v) { return Math.round(v * 10) / 10; };
+    /* set on the whole mark: every character takes it, runs and all */
+    const drop = function (s, keys) { if (X.dropRuns) X.dropRuns(s, keys); };
     const num = function (v) { const n = parseFloat(String(v).replace(',', '.')); return isNaN(n) ? null : n; };
 
     /* ---------------- font: found by typing its name ---------------- */
@@ -231,6 +244,7 @@
       const fam = fontOf(id);
       edit(function (s) {
         s.f = id;
+        drop(s, ['f']);
         /* a style the family lacks falls back to Regular */
         const st = (s.b ? 1 : 0) + (s.i ? 2 : 0);
         if (!fam.styles[st]) { s.b = false; s.i = false; }
@@ -269,19 +283,19 @@
 
     $('tpStyle').addEventListener('change', function () {
       const st = +this.value;
-      edit(function (s) { s.b = !!(st & 1); s.i = !!(st & 2); });
+      edit(function (s) { s.b = !!(st & 1); s.i = !!(st & 2); drop(s, ['b', 'i']); });
     });
 
     /* ---------------- size, leading, tracking ---------------- */
 
     const SET = {
-      size: function (s, v) { s.size = Math.max(1, Math.min(1296, v)); },
+      size: function (s, v) { s.size = Math.max(1, Math.min(1296, v)); drop(s, ['size']); },
       lead: function (s, v) { if (v == null) delete s.lh; else s.lh = Math.max(0, Math.min(5000, v)); },
       track: function (s, v) { if (!v) delete s.tr; else s.tr = Math.max(-1000, Math.min(10000, v)); }
     };
     const STEP = { size: 1, lead: 1, track: 10 };
     function current(k, s) {
-      if (k === 'size') return s.size;
+      if (k === 'size') return s.size || (S.editing ? S.editing.item.size : 12);
       if (k === 'lead') return E.leading(s);
       return s.tr || 0;
     }
@@ -289,7 +303,9 @@
       const f = F[k];
       f.input.addEventListener('keydown', function (e) {
         e.stopPropagation();
-        if (e.key === 'Enter' || e.key === 'Escape') { if (e.key === 'Escape') sync(); this.blur(); }
+        /* Enter: its line break must not land in the open text box, which
+           takes the focus back as the value goes on its selection */
+        if (e.key === 'Enter' || e.key === 'Escape') { e.preventDefault(); if (e.key === 'Escape') sync(); this.blur(); }
         else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
           e.preventDefault();
           bump(k, e.key === 'ArrowUp' ? 1 : -1, e.shiftKey);
@@ -315,11 +331,11 @@
 
     $('tpUnder').addEventListener('click', function () {
       const on = !(texts() && texts().s.u);
-      edit(function (s) { s.u = on; });
+      edit(function (s) { s.u = on; drop(s, ['u']); });
     });
     $('tpStrike').addEventListener('click', function () {
       const on = !(texts() && texts().s.k);
-      edit(function (s) { s.k = on; });
+      edit(function (s) { s.k = on; drop(s, ['k']); });
     });
     sec.querySelectorAll('[data-align]').forEach(function (b) {
       b.addEventListener('click', function () {
@@ -347,8 +363,9 @@
       if (!t) { hideList(); closeMenu(); return; }
       const s = t.s, fam = fontOf(s.f);
       if (document.activeElement !== fInput) {
-        fInput.value = fam.name;
-        fInput.style.fontFamily = fam.css;
+        fInput.value = s.f ? fam.name : '';
+        fInput.placeholder = s.f ? '' : 'Mixed';
+        fInput.style.fontFamily = s.f ? fam.css : '';
       }
       const st = (s.b ? 1 : 0) + (s.i ? 2 : 0);
       $('tpStyle').innerHTML = STYLE_NAME.map(function (n, k) {
@@ -356,8 +373,9 @@
       }).join('');
       $('tpStyle').value = String(fam.styles[st] ? st : 0);
       const set = function (k, text) { if (document.activeElement !== F[k].input) F[k].input.value = text; };
-      set('size', round1(s.size) + ' pt');
-      set('lead', s.lh != null && s.lh > 0 ? round1(s.lh) + ' pt' : '(' + round1(s.size * 1.2) + ' pt)');
+      set('size', s.size ? round1(s.size) + ' pt' : '');
+      F.size.input.placeholder = s.size ? '' : 'Mixed';
+      set('lead', s.lh != null && s.lh > 0 ? round1(s.lh) + ' pt' : '(' + round1((t.look && X.openLeading && X.openLeading()) || E.leading(s)) + ' pt)');
       set('track', String(s.tr || 0));
       $('tpFitRow').hidden = !(s.aw && s.ah);
       $('tpFit').checked = !!s.fit;

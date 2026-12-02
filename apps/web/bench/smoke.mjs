@@ -2025,6 +2025,86 @@ try {
       );
     } else await page.keyboard.press('Escape');
 
+    /* as in Word and Illustrator: the text's properties show the words
+       selected in the box, and a font or size set there goes on them only;
+       opened again from Select, the Character panel shows them too */
+    {
+      await page.evaluate(() => {
+        window.ADDPDF.goTo(1);
+        window.ADDPDF.setTool('text');
+      });
+      const at2 = await onScreen('.pagebox');
+      await page.mouse.click(at2.x - at2.w / 4, at2.y - at2.h / 2 + 320);
+      await page.waitForFunction(() => window.ADDPDF.S.editing);
+      await page.keyboard.type('Plain then Big');
+      for (let k = 0; k < 3; k++) await page.keyboard.press('Shift+ArrowLeft');
+      await page.fill('#txSize', '30');
+      await page.press('#txSize', 'Enter');
+      await page.selectOption('#txFont', 'times');
+      const bar = async () => {
+        await page.waitForTimeout(150);
+        return page.evaluate(() => [
+          document.getElementById('txFont').value,
+          document.getElementById('txSize').value,
+        ]);
+      };
+      const onBig = await bar();
+      await page.keyboard.press('Home');
+      await page.keyboard.press('Shift+ArrowRight');
+      const onPlain = await bar();
+      await page.keyboard.press('Control+a');
+      const onAll = await bar();
+      await page.keyboard.press('End');
+      await page.keyboard.press('Control+Enter');
+      await page.waitForFunction(() => !window.ADDPDF.S.editing);
+      const mk = await page.evaluate(() => {
+        for (const it of window.ADDPDF.S.items) {
+          const s = it.shapes.find((m) => m.t === 'text' && m.text === 'Plain then Big');
+          if (s) return { f: s.f, runs: s.runs };
+        }
+        return null;
+      });
+      /* opened again with Select, the end of the text selected */
+      await page.keyboard.press('v');
+      const tx2 = await page.evaluate(() => {
+        const it = window.ADDPDF.S.items.find((i) => i.shapes.some((s) => s.text === 'Plain then Big'));
+        const el =
+          it && [...it.anno.querySelectorAll('text.tx')].find((e) => e.textContent.startsWith('Plain'));
+        if (!el) return null;
+        const r = el.getBoundingClientRect();
+        return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+      });
+      let panel = null;
+      if (tx2) {
+        await page.mouse.dblclick(tx2.x, tx2.y);
+        await page.waitForFunction(() => !!window.ADDPDF.S.editing, null, { timeout: 3000 }).catch(() => {});
+        await page.keyboard.press('End');
+        for (let k = 0; k < 2; k++) await page.keyboard.press('Shift+ArrowLeft');
+        await page.waitForTimeout(150);
+        panel = await page.evaluate(() => ({
+          font: document.getElementById('tpFont') && document.getElementById('tpFont').value,
+          size: document.querySelector('#mpType [data-k=size] input')?.value,
+        }));
+        await page.keyboard.press('Escape');
+      }
+      check(
+        "a text box's properties show the words selected, and font and size go on them only",
+        onBig[0] === 'times' &&
+          onBig[1] === '30' &&
+          onPlain[0] !== 'times' &&
+          onPlain[1] !== '30' &&
+          onAll[0] === '' &&
+          onAll[1] === '' &&
+          !!mk &&
+          mk.f === onPlain[0] &&
+          JSON.stringify(mk.runs) === JSON.stringify([{ n: 11 }, { n: 3, f: 'times', size: 30 }]) &&
+          !!panel &&
+          panel.font === 'Times' &&
+          panel.size === '30 pt',
+        { onBig, onPlain, onAll, mk, panel },
+      );
+    }
+
     /* Space held: dragging moves the view and draws nothing */
     await page.evaluate(() => window.ADDPDF.setTool('rect'));
     const marks = () => page.evaluate(() => window.ADDPDF.S.items.reduce((n, i) => n + i.shapes.length, 0));

@@ -330,10 +330,10 @@ async function compose(
         continue;
       }
       /* the mark's own style, and each bold or italic its runs add */
-      const styles = [s, ...(s.runs || []).map((r) => ({ b: r.b ?? s.b, i: r.i ?? s.i }))];
+      const styles = [s, ...(s.runs || []).map((r) => ({ f: r.f ?? s.f, b: r.b ?? s.b, i: r.i ?? s.i }))];
       for (const st of styles) {
-        const key = s.f + fontIdx(st.b, st.i);
-        if (!embedded[key]) embedded[key] = await embedTextFont(out, s.f, fontIdx(st.b, st.i), hooks.fonts);
+        const key = st.f + fontIdx(st.b, st.i);
+        if (!embedded[key]) embedded[key] = await embedTextFont(out, st.f, fontIdx(st.b, st.i), hooks.fonts);
       }
     }
   }
@@ -498,7 +498,7 @@ async function compose(
                       x: po[0],
                       y: po[1],
                       rotate: degrees(s.r || 0),
-                      size: s.size,
+                      size: ps.size,
                       color: hexRgb(ps.c),
                       opacity: shOp(s),
                     },
@@ -521,7 +521,7 @@ async function compose(
                   x: po[0],
                   y: po[1],
                   rotate: degrees(s.r || 0),
-                  size: s.size,
+                  size: ps.size,
                   color: hexRgb(ps.c),
                   opacity: shOp(s),
                 },

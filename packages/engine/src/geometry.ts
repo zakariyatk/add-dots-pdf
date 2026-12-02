@@ -79,9 +79,27 @@ export function textRect(s: TextMark, measure: MeasureText): Rect {
   return { x: s.a[0], y: s.a[1] - hgt + s.size, w: Math.max(wid, s.size), h: hgt };
 }
 
-/** Leading, baseline to baseline in points: the mark's own, or auto (120%). */
-export function leading(s: Pick<TextMark, 'size' | 'lh'>): number {
-  return s.lh != null && s.lh > 0 ? s.lh : s.size * 1.2;
+/** Leading, baseline to baseline in points: the mark's own, or auto (120%
+    of the largest size in the text, so a run made bigger on a selection
+    does not run into the line above). */
+export function leading(
+  s: Pick<TextMark, 'size' | 'lh'> & { runs?: TextMark['runs']; text?: string },
+): number {
+  return s.lh != null && s.lh > 0 ? s.lh : maxSize(s) * 1.2;
+}
+/** The largest size any of a mark's characters has: its own, or a run's. */
+export function maxSize(s: Pick<TextMark, 'size'> & { runs?: TextMark['runs']; text?: string }): number {
+  let m = s.size;
+  if (s.runs && s.runs.length) {
+    const n = s.text == null ? Infinity : String(s.text).length;
+    let at = 0;
+    for (const r of s.runs) {
+      if (at >= n) break;
+      if (r.n > 0 && r.size && r.size > m) m = r.size;
+      at += r.n;
+    }
+  }
+  return m;
 }
 /** Tracking in points: the space added after each character but a line's last. */
 export function tracking(s: Pick<TextMark, 'size' | 'tr'>): number {
@@ -133,7 +151,17 @@ export function lineSpans(s: TextMark, li: number): { text: string; s: TextMark 
       return;
     }
     const m: TextMark = r
-      ? { ...s, runs: null, c: r.c ?? s.c, b: r.b ?? s.b, i: r.i ?? s.i, u: r.u ?? s.u, k: r.k ?? s.k }
+      ? {
+          ...s,
+          runs: null,
+          f: r.f ?? s.f,
+          size: r.size ?? s.size,
+          c: r.c ?? s.c,
+          b: r.b ?? s.b,
+          i: r.i ?? s.i,
+          u: r.u ?? s.u,
+          k: r.k ?? s.k,
+        }
       : { ...s, runs: null };
     out.push({ text: line.slice(a - start, b - start), s: m, r });
   };
@@ -149,7 +177,15 @@ export function lineSpans(s: TextMark, li: number): { text: string; s: TextMark 
   return out.map((x) => ({ text: x.text, s: x.s }));
 }
 const sameStyle = (p: StyleRun | null, q: StyleRun | null) =>
-  !!p && !!q && p.c === q.c && !!p.b === !!q.b && !!p.i === !!q.i && !!p.u === !!q.u && !!p.k === !!q.k;
+  !!p &&
+  !!q &&
+  p.f === q.f &&
+  p.size === q.size &&
+  p.c === q.c &&
+  !!p.b === !!q.b &&
+  !!p.i === !!q.i &&
+  !!p.u === !!q.u &&
+  !!p.k === !!q.k;
 
 /** The width of line `li`, its pieces measured each in its own style; null
     while fonts are not ready. */
@@ -190,7 +226,9 @@ export function lineOrigin(s: TextMark, li: number, lineWidth: number, measure: 
 
 /** The mark with run `r` (bold, italic…) laid over it, for measuring. */
 function styled(s: TextMark, r: StyleRun | null): TextMark {
-  return r ? { ...s, runs: null, b: r.b ?? s.b, i: r.i ?? s.i } : { ...s, runs: null };
+  return r
+    ? { ...s, runs: null, f: r.f ?? s.f, size: r.size ?? s.size, b: r.b ?? s.b, i: r.i ?? s.i }
+    : { ...s, runs: null };
 }
 /** The run covering each character of the text (null where the mark's own style). */
 function charRuns(s: TextMark, n: number): (StyleRun | null)[] {
