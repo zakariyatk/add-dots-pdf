@@ -4521,6 +4521,8 @@ try {
     });
     const ib = await page.locator('.ins-mk image').first().boundingBox();
     await page.mouse.click(ib.x + ib.width / 2, ib.y + ib.height / 2);
+    /* the Properties panel out on the right (open() showed the Pages) */
+    await page.evaluate(() => document.getElementById('tabProps').click());
     await page.waitForTimeout(300);
     const shown = await page.evaluate(() => ({
       photo: !document.getElementById('mpPhoto').hidden,
