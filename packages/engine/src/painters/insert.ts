@@ -14,6 +14,7 @@ import {
 import { boxOf, rotPt, shapeMid } from '../geometry';
 import type { Mark, PageItem, Pt } from '../model';
 import { hexRgb, type Extra } from '../save';
+import { shOp } from '../style';
 import { drawLine, fitLine, textWidth, type Face } from '../text';
 import type { Painter } from './common';
 
@@ -23,6 +24,16 @@ export interface ImageMark extends Mark {
   url: string;
   /** video: where it plays; an http(s) address also becomes a link. */
   src?: string;
+  /** image: the picture as edited in Photo (apps/web js/photo.js), made
+      from `url` and the settings `ph`; what is drawn and saved when set. */
+  rend?: string;
+  /** image: Photo's settings, kept so the edit stays editable. */
+  ph?: Record<string, unknown> | null;
+}
+
+/** The picture an image mark shows: as edited in Photo, else as placed. */
+export function picOf(s: ImageMark): string {
+  return s.t === 'image' && s.ph && s.rend ? s.rend : s.url;
 }
 export interface LinkMark extends Mark {
   t: 'link';
@@ -79,9 +90,11 @@ export async function prepareInsert(out: PDFDocument, items: PageItem[], extra: 
   const imgs = (extra.insImgs = (extra.insImgs as Record<string, PDFImage>) || {});
   for (const it of items) {
     for (const s of it.shapes) {
-      if ((s.t !== 'image' && s.t !== 'video') || !s.url || imgs[s.url as string]) continue;
-      const img = await embedAny(out, s.url as string);
-      if (img) imgs[s.url as string] = img;
+      if ((s.t !== 'image' && s.t !== 'video') || !s.url) continue;
+      const pic = picOf(s as ImageMark);
+      if (imgs[pic]) continue;
+      const img = await embedAny(out, pic);
+      if (img) imgs[pic] = img;
     }
   }
   const needLink = items.some((it) => it.shapes.some((s) => s.t === 'link' && s.style !== 'icon'));
@@ -127,16 +140,18 @@ function paintBorder(p: Parameters<Painter>[0], s: Mark): void {
 
 const image: Painter = (p, s: ImageMark, ctx) => {
   const imgs = ctx.extra.insImgs as Record<string, PDFImage> | undefined;
-  const img = imgs && imgs[s.url];
+  const img = imgs && imgs[picOf(s)];
   if (img) {
     const bx = boxOf(s),
       o0 = exportCorner(s);
+    const op = shOp(s);
     p.drawImage(img, {
       x: o0[0],
       y: o0[1],
       width: bx.x2 - bx.x1,
       height: bx.y2 - bx.y1,
       rotate: degrees(s.r || 0),
+      ...(op < 1 ? { opacity: op } : {}),
     });
   }
   paintBorder(p, s);

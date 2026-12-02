@@ -56,6 +56,7 @@ const SHELL = [
   'js/organize.js',
   'js/forms.js',
   'js/insert.js',
+  'js/photo.js',
   'js/enhance.js',
   'js/docops.js',
   'js/printplan.js',

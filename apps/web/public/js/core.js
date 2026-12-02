@@ -7738,6 +7738,15 @@
     if ('lo' in o) { const lo = Number(o.lo); if (isFinite(lo) && lo >= 0 && lo < 1) o.lo = lo; else delete o.lo; }
     /* a gradient's colours end up in the page's markup: #hex only */
     if ('grad' in o) { o.grad = E.cleanGrad(o.grad); if (!o.grad) delete o.grad; }
+    /* a picture's Photo settings (js/photo.js), and the copy made from them:
+       only known settings in range, and the copy only as picture data */
+    if ('ph' in o || 'rend' in o) {
+      const ph = EXT.photo ? EXT.photo.clean(o.ph) : null;
+      if (ph) o.ph = ph; else delete o.ph;
+      const okPic = typeof o.rend === 'string' && /^data:image\/(png|jpe?g);base64,[A-Za-z0-9+/=]+$/i.test(o.rend);
+      if (!ph || !okPic) { delete o.rend; delete o.rk; }
+      else if (typeof o.rk !== 'string') delete o.rk;
+    }
     if (o.note && typeof o.note === 'object') {
       o.note = Object.assign({}, o.note, {
         text: String(o.note.text || ''),

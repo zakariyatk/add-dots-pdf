@@ -82,6 +82,8 @@
       transform: section('ppTransform', 'Transform'),
       appear: section('ppAppear', 'Appearance'),
       kind: section('ppKind', ''),
+      /* a picture's photo editing (js/photo.js), as Photoshop's Properties */
+      photo: section('ppPhoto', 'Photo'),
       align: section('ppAlign', null),
       quick: section('ppQuick', 'Quick Actions')
     };
@@ -91,6 +93,7 @@
       transform: ['mpMove'],
       appear: ['fsWrap', 'mpFillBtn', 'mpStrokeBtn', 'mpBgBtn', 'mpStyleWrap', 'mpWidthWrap', 'mpCapWrap', 'mpJoinWrap', '@mpOpacity', 'mpGrad'],
       kind: ['mpText', 'mpType', 'mpExt'],
+      photo: ['mpPhoto'],
       align: ['mpArrange'],
       quick: []
     };

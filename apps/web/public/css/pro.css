@@ -2705,3 +2705,42 @@ body[data-canvas="dark"] #stage { background: #404040 }
 html[data-dir="rtl"] :where(button, a, label, span, b, small, em, strong, h1, h2, h3, h4, p, option, li, th, td, .tab):not(#stage *) {
   unicode-bidi: plaintext;
 }
+
+/* ---- Photo (js/photo.js): a picture's photo editing, in Properties ---- */
+.mpphoto { display: flex; flex-direction: column; gap: 8px; width: 100%; min-width: 0 }
+.mpphoto[hidden] { display: none }
+.mpphoto .phtop, .mpphoto .phpre, .mpphoto .phrow { display: flex; gap: 6px; align-items: center; min-width: 0 }
+.mpphoto .phtop .ppb { flex: 1 1 0; padding: 0 6px; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.mpphoto .ppb.on { background: var(--sel, color-mix(in srgb, var(--fill, #7B5CFF) 18%, var(--chrome-2))); border-color: var(--fill, #7B5CFF) }
+.mpphoto .phpre select { flex: 1; min-width: 0; height: 28px; border: 1px solid var(--line); border-radius: 4px; background: var(--chrome-2); color: var(--text); font: inherit; font-size: 12px; padding: 0 6px }
+.mpphoto .phfil { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px }
+.mpphoto .phf { height: 26px; padding: 0 2px; font-size: 11.5px; letter-spacing: -.1px; border: 1px solid var(--line); border-radius: 4px; background: var(--chrome-2); color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.mpphoto .phf:hover { background: color-mix(in srgb, var(--text) 6%, var(--chrome-2)) }
+.mpphoto .phf.on { border-color: var(--fill, #7B5CFF); color: var(--fill, #7B5CFF); font-weight: 600 }
+.mpphoto .phg { border-top: 1px solid var(--line); padding-top: 6px }
+.mpphoto .phg > summary { cursor: pointer; font-size: 12px; font-weight: 600; color: var(--text); list-style: none; display: flex; align-items: center; gap: 6px; padding: 2px 0 }
+.mpphoto .phg > summary::-webkit-details-marker { display: none }
+.mpphoto .phg > summary::before { content: ''; width: 0; height: 0; border-left: 4px solid currentColor; border-top: 4px solid transparent; border-bottom: 4px solid transparent; transition: transform .12s }
+.mpphoto .phg[open] > summary::before { transform: rotate(90deg) }
+.mpphoto .phgb { display: flex; flex-direction: column; gap: 6px; padding-top: 6px }
+.mpphoto .phgb > [hidden] { display: none !important }
+/* a slider: its name and value on one line, the track under them */
+.mpphoto .phs { display: grid; grid-template-columns: 1fr auto; grid-template-rows: auto auto; column-gap: 8px; row-gap: 2px; align-items: center }
+.mpphoto .phs[hidden] { display: none }
+.mpphoto .phs > label { font-size: 12px; color: var(--text-dim); cursor: default; user-select: none }
+.mpphoto .phs.set > label { color: var(--text) }
+.mpphoto .phs > .phn { width: 48px; height: 22px; box-sizing: border-box; border: 1px solid var(--line); border-radius: 4px; background: var(--chrome-2); color: var(--text); font: inherit; font-size: 11.5px; text-align: right; padding: 0 4px; font-variant-numeric: tabular-nums; -moz-appearance: textfield }
+.mpphoto .phs > .phn::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0 }
+.mpphoto .phs > input[type=range] { grid-column: 1 / -1; width: 100%; margin: 0; height: 16px; accent-color: var(--fill, #7B5CFF) }
+.mpphoto .phic { width: 30px; padding: 0; display: inline-flex; align-items: center; justify-content: center }
+.mpphoto .phi { display: inline-flex; align-items: center; gap: 4px; flex: 1 1 auto; justify-content: center; padding: 0 6px; min-width: 0 }
+.mpphoto .phrow { flex-wrap: nowrap }
+.mpphoto .phrow .phic { flex: 1 1 0; width: auto }
+.mpphoto .phrow [hidden] { display: none !important }
+.mpphoto .ppb svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round }
+.mpphoto .phres { gap: 6px }
+.mpphoto .phres .phwh { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--text-dim); margin-left: auto; min-width: 0 }
+.mpphoto .phres > .ppb { padding: 0 6px; flex: none }
+.mpphoto .phres input { width: 50px; height: 26px; box-sizing: border-box; border: 1px solid var(--line); border-radius: 4px; background: var(--chrome-2); color: var(--text); font: inherit; font-size: 12px; text-align: right; padding: 0 4px }
+.mpphoto .phres b { color: var(--text); font-weight: 500; min-width: 30px; font-variant-numeric: tabular-nums }
+.mpphoto .phchk { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text) }
