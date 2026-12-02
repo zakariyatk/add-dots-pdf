@@ -179,7 +179,11 @@
       bMove.setAttribute('aria-pressed', mode === 'move' ? 'true' : 'false');
       acts.hidden = !mode;
       const any = !!S.sel;
-      ['deselect', 'cut', 'copy', 'del'].forEach(function (k) { $('qtPh_' + k).disabled = !any; });
+      /* (on a phone there is no bar: the block is never on the page) */
+      ['deselect', 'cut', 'copy', 'del'].forEach(function (k) {
+        const b = acts.querySelector('[data-act="' + k + '"]');
+        if (b) b.disabled = !any;
+      });
       if (X.paintMove) X.paintMove();
     }
 
