@@ -744,7 +744,7 @@
      which Redo (Ctrl+Y, Ctrl+Shift+Z) goes back to; any new change clears it.
      A module's own undo (EXT.undo, taking back a drag it cancelled) keeps
      nothing to redo. */
-  function capture() {
+  function capture(withSel) {
     const snap = S.items.map(function (it) {
       return {
         ref: it, src: it.src, num: it.num, rot: it.rot, added: it.added, name: it.name || null,
@@ -755,10 +755,13 @@
     /* the layers too (js/layers.js), so undoing a merge or a delete brings
        the layer back as well as its marks */
     snap.layers = S.layers ? S.layers.map(function (l) { return Object.assign({}, l); }) : null;
+    /* the selection too, for a step that only changed what is selected
+       (js/photosel.js: Deselect, Invert, Select All) */
+    if (withSel) snap.sel = S.sel && S.sel.it ? { ref: S.sel.it, idx: selList() } : { ref: null, idx: [] };
     return snap;
   }
-  function snapshot() {
-    S.undo.push(capture());
+  function snapshot(withSel) {
+    S.undo.push(capture(withSel));
     if (S.undo.length > 60) S.undo.shift();
     S.redo = [];
     setUndoState();
@@ -771,7 +774,7 @@
   async function undo(byReader) {
     const snap = S.undo.pop();
     if (!snap) return;
-    if (byReader === true) { S.redo.push(capture()); if (S.redo.length > 60) S.redo.shift(); }
+    if (byReader === true) { S.redo.push(capture(!!snap.sel)); if (S.redo.length > 60) S.redo.shift(); }
     setUndoState();
     await restore(snap);
     toast('Undone');
@@ -779,7 +782,7 @@
   async function redo() {
     const snap = S.redo.pop();
     if (!snap) return;
-    S.undo.push(capture());
+    S.undo.push(capture(!!snap.sel));
     if (S.undo.length > 60) S.undo.shift();
     setUndoState();
     await restore(snap);
@@ -802,6 +805,12 @@
     });
     if (snap.layers) S.layers = snap.layers;
     await syncAll();
+    /* a step that changed only the selection: it as it was */
+    if (snap.sel && snap.sel.ref && S.items.indexOf(snap.sel.ref) >= 0) {
+      setGroup(snap.sel.ref, snap.sel.idx);
+      redrawAll();
+      if (S.sel) syncMarkPop();
+    }
     EXT.emit('meta');
   }
 
@@ -7738,6 +7747,15 @@
     if ('lo' in o) { const lo = Number(o.lo); if (isFinite(lo) && lo >= 0 && lo < 1) o.lo = lo; else delete o.lo; }
     /* a gradient's colours end up in the page's markup: #hex only */
     if ('grad' in o) { o.grad = E.cleanGrad(o.grad); if (!o.grad) delete o.grad; }
+    /* a picture's Photo settings (js/photo.js), and the copy made from them:
+       only known settings in range, and the copy only as picture data */
+    if ('ph' in o || 'rend' in o) {
+      const ph = EXT.photo ? EXT.photo.clean(o.ph) : null;
+      if (ph) o.ph = ph; else delete o.ph;
+      const okPic = typeof o.rend === 'string' && /^data:image\/(png|jpe?g);base64,[A-Za-z0-9+/=]+$/i.test(o.rend);
+      if (!ph || !okPic) { delete o.rend; delete o.rk; }
+      else if (typeof o.rk !== 'string') delete o.rk;
+    }
     if (o.note && typeof o.note === 'object') {
       o.note = Object.assign({}, o.note, {
         text: String(o.note.text || ''),
@@ -9175,9 +9193,10 @@
     return r ? r.value : 'pdf';
   }
   function syncSaveFmt() {
-    const project = saveFmt() === 'project';
-    $('saveFlatRow').hidden = project;
-    $('savePhotosRow').hidden = project || !livePins().length;
+    const project = saveFmt() === 'project', image = saveFmt() === 'image';
+    $('saveFlatRow').hidden = project || image;
+    $('savePhotosRow').hidden = project || image || !livePins().length;
+    if (EXT.imageSave) EXT.imageSave.sync(image);
     const off = offBoard();
     /* a standard PDF that leaves something out says so, as a notice */
     const warn = !project && (off.out || off.edge);
@@ -9574,6 +9593,15 @@
   }
 
   async function pageToJpeg(it, dpi, q, noPins) {
+    const cv = await pageCanvas(it, dpi, noPins);
+    const blob = await canvasJpeg(cv, q);
+    cv.width = cv.height = 1;     /* drop the bitmap before the next page starts */
+    return blob;
+  }
+  /* A page drawn as an image, as it reads on screen (rotated, cropped,
+     every mark on it), `dpi` dots an inch: the canvas, for JPG here and the
+     other image formats (js/imgexport.js) */
+  async function pageCanvas(it, dpi, noPins) {
     await ensurePage(it);
     /* the viewer may be painting this same page — let that finish first */
     if (it.task) { try { await it.task.promise; } catch (e) {} }
@@ -9595,9 +9623,7 @@
       const img = await svgImage(svg);
       if (img) ctx.drawImage(img, ox, oy, vp.width, vp.height);
     }
-    const blob = await canvasJpeg(cv, q);
-    cv.width = cv.height = 1;     /* drop the bitmap before the next page starts */
-    return blob;
+    return cv;
   }
 
   function jpgUpdate(keepNote) {
@@ -11261,7 +11287,9 @@
       /* the name follows: an editable copy told apart from the plain one */
       const n = $('saveName').value.trim();
       if (saveFmt() === 'project' && !/-editable\.pdf$/i.test(n) && !(S.target && S.target.kind === 'project') && S.fileKind !== 'project') {
-        $('saveName').value = n.replace(/(-edited)?\.pdf$/i, '') + '-editable.pdf';
+        $('saveName').value = n.replace(/(-edited)?\.(pdf|jpe?g|png|webp|tiff?|bmp)$/i, '') + '-editable.pdf';
+      } else if (saveFmt() === 'pdf' && !/\.pdf$/i.test(n)) {
+        $('saveName').value = n.replace(/\.(jpe?g|png|webp|tiff?|bmp|zip)$/i, '').replace(/(-p\d+|-(jpg|png|webp|tif|bmp))+$/i, '') + '.pdf';
       }
       syncSaveFmt();
     });
@@ -11272,6 +11300,8 @@
   $('btnQPrint').addEventListener('click', printDoc);
   $('saveCancel').addEventListener('click', closePops);
   $('saveGo').addEventListener('click', function () {
+    /* pages as pictures (js/imgexport.js) */
+    if (saveFmt() === 'image' && EXT.imageSave) { EXT.imageSave.go(); return; }
     const photos = !$('savePhotosRow').hidden && $('savePhotos').checked;
     const kind = saveFmt(), name = pdfName($('saveName').value), std = { photos: photos };
     /* Save, the kind and name as before: back onto the same file */
@@ -12167,6 +12197,7 @@
   Object.assign(EXT, {
     S: S, SVGNS: SVGNS, COLORS: COLORS, WIDTHS: WIDTHS, FONTS: FONTS,
     $: $, toast: toast, ask: ask, dialog: dialog, esc: esc, icon: icon, refreshHello: refreshHello, ICON: ICON, download: download, zipStore: zipStore,
+    pageCanvas: pageCanvas, parseRanges: parseRanges, formatRanges: formatRanges, pickedPages: pickedPages,
     snapLine: snapLine, snapBox: snapBox, constrainPt: constrainPt,
     selList: selList, setGroup: setGroup, markKids: markKids,
     nudgeIncrement: nudgeIncrement, copiesUnder: copiesUnder,

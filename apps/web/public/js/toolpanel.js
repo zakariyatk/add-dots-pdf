@@ -37,6 +37,8 @@
         what: 'Pages, text, images, links, mark-up, watermark, redact' },
       { key: 'draw', tab: 'ribDraw', name: 'Draw', pans: ['panDraw'],
         what: 'Boxes, lines, arcs, clouds and dimensions' },
+      { key: 'photo', tab: 'ribPhoto', name: 'Photo', pans: ['panPhoto'],
+        what: 'Select photos and their pixels, as Photoshop: marquee, lasso, magic wand' },
       { key: 'tools', tab: 'ribTools', name: 'Tools', pans: ['panTools'],
         what: 'Direct selection, add and delete anchor points' },
       { key: 'convert', tab: 'ribConvert', name: 'Convert', pans: ['panConvert'],
@@ -69,6 +71,7 @@
       view: ic('<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>'),
       edit: ic('<path d="M4 20h4L19 9l-4-4L4 16z"/><line x1="13.5" y1="6.5" x2="17.5" y2="10.5"/>'),
       draw: ic('<path d="M3 21l3-9 9-9 6 6-9 9z"/><line x1="3" y1="21" x2="8" y2="16"/>'),
+      photo: ic('<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.8"/><path d="M4 18l5.5-5.5 4 4 2.5-2.5L21 19"/>'),
       convert: ic('<polyline points="16 3 20 7 16 11"/><path d="M4 11V9a2 2 0 0 1 2-2h14"/><polyline points="8 21 4 17 8 13"/><path d="M20 13v2a2 2 0 0 1-2 2H4"/>'),
       sign: ic('<path d="M3 17c3 0 4-8 7-8s1 8 4 8 3-4 7-4"/><line x1="3" y1="21" x2="21" y2="21"/>')
     };
@@ -108,6 +111,8 @@
       ['grpTools', 'Mark up'], ['grpEditObj', 'Edit objects'],
       ['btnWatermark', 'Document'], ['btnRedact', 'Protect'], ['btnPrint', 'Export'], ['btnCompress', 'Optimize'],
       ['grpDraw', 'Draw and measure'],
+      ['grpPhotoAdd', 'Add photo'], ['grpPhotoActs', 'Selected photos'],
+      ['grpPixSel', 'Select pixels'], ['grpPixActs', 'Selected pixels'],
       ['grpPoint', 'Point editing'],
       ['grpConvert', 'PDF to'],
       ['btnFields', 'Fill'], ['btnSign', 'Sign'], ['btnFlatten', 'Finish']

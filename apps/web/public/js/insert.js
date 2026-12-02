@@ -167,9 +167,28 @@
       im.setAttribute('x', box.x); im.setAttribute('y', box.y);
       im.setAttribute('width', box.w); im.setAttribute('height', box.h);
       im.setAttribute('preserveAspectRatio', 'none');
-      im.setAttributeNS('http://www.w3.org/1999/xlink', 'href', s.url);
-      im.setAttribute('href', s.url);
+      /* the picture as edited in Photo (js/photo.js): its live copy while a
+         slider moves, else the copy made from its settings */
+      const href = X.photoHref ? X.photoHref(s) : s.url;
+      im.setAttributeNS('http://www.w3.org/1999/xlink', 'href', href);
+      im.setAttribute('href', href);
+      /* its opacity, as the saved PDF has it */
+      if (s.o != null && s.o < 1) im.style.opacity = String(s.o);
       g.appendChild(im);
+      /* its pixels selected (js/pxsel.js): marching ants over it, in its box */
+      const ants = X.pxAnts ? X.pxAnts(s, box) : null;
+      if (ants) {
+        const a = document.createElementNS(SVGNS, 'image');
+        a.setAttribute('class', 'pxants');
+        a.setAttribute('x', box.x); a.setAttribute('y', box.y);
+        a.setAttribute('width', box.w); a.setAttribute('height', box.h);
+        a.setAttribute('preserveAspectRatio', 'none');
+        a.setAttributeNS('http://www.w3.org/1999/xlink', 'href', ants);
+        a.setAttribute('href', ants);
+        a.style.pointerEvents = 'none';
+        a.style.imageRendering = 'pixelated';
+        g.appendChild(a);
+      }
       if (s.w) g.appendChild(boxBorderEl(box, s));
       moveAndClick(g, it, idx, null);
       return g;
@@ -344,6 +363,13 @@
         const kx = img.naturalWidth / img.clientWidth, ky = img.naturalHeight / img.clientHeight;
         const sx = Math.round(st.x1 * kx), sy = Math.round(st.y1 * ky);
         const sw = Math.max(1, Math.round((st.x2 - st.x1) * kx)), sh = Math.max(1, Math.round((st.y2 - st.y1) * ky));
+        /* Photo (js/photo.js): the crop is a setting, the picture kept whole */
+        if (X.photoCrop) {
+          const frac = { x: sx / img.naturalWidth, y: sy / img.naturalHeight, w: sw / img.naturalWidth, h: sh / img.naturalHeight };
+          X.photoCrop(st.it, s, frac);
+          close();
+          return;
+        }
         const cv = document.createElement('canvas');
         cv.width = sw; cv.height = sh;
         cv.getContext('2d').drawImage(img, sx, sy, sw, sh, 0, 0, sw, sh);
@@ -363,11 +389,17 @@
       const img = $('cropSrcImg');
       function ready() {
         const r = img.getBoundingClientRect();
-        cropState = { it: it, shape: s, x1: r.width * 0.08, y1: r.height * 0.08, x2: r.width * 0.92, y2: r.height * 0.92 };
+        /* the crop it has already (Photo), else most of the picture */
+        const c = s.ph && s.ph.crop;
+        cropState = c
+          ? { it: it, shape: s, x1: r.width * c.x, y1: r.height * c.y, x2: r.width * (c.x + c.w), y2: r.height * (c.y + c.h) }
+          : { it: it, shape: s, x1: r.width * 0.08, y1: r.height * 0.08, x2: r.width * 0.92, y2: r.height * 0.92 };
         cropModal._paint();
       }
       if (img.complete) ready(); else img.onload = ready;
     }
+
+    X.openImageCrop = openCropModal;
 
     /* the border/crop controls that show on the properties popover when an
        image mark is selected — the same extension point a dimension tool
@@ -379,6 +411,7 @@
         '<div class="pprow"><span>Pixels</span><b id="mpImgPx">—</b></div>' +
         '<div class="pprow" title="Effective resolution: the picture\'s pixels over the size it is placed at"><span>Resolution</span><b id="mpImgPpi">—</b></div>' +
         '<div class="ppbtns">' +
+          /* with Photo (js/photo.js) the crop is in its section, and this is hidden there */
           '<button class="btn ppb" id="mpCropImg" type="button">Crop image…</button>' +
           '<button class="btn ppb" id="mpImgRatio" type="button" title="Back to the picture\'s own proportions: its height from its width">Original proportions</button>' +
         '</div>';
@@ -396,7 +429,7 @@
         const w = Math.abs(s.b[0] - s.a[0]), h = Math.abs(s.b[1] - s.a[1]);
         $('mpImgPx').textContent = '…';
         $('mpImgPpi').textContent = '…';
-        sizeOf(s.url, function (n) {
+        sizeOf(s.ph && s.rend ? s.rend : s.url, function (n) {
           if (!n.w) return;
           $('mpImgPx').textContent = n.w + ' × ' + n.h + ' px';
           /* the lower of the two ways, as a print check reads it */
@@ -408,7 +441,7 @@
       X.markPop.image = { el: el, sync: paint };
       el.querySelector('#mpImgRatio').addEventListener('click', function () {
         const s = S.sel && S.sel.it.shapes[S.sel.i];
-        const n = s && natural[s.url];
+        const n = s && natural[s.ph && s.rend ? s.rend : s.url];
         if (!s || s.t !== 'image' || !n || !n.w) return;
         X.markEdit(function (m) {
           if (m.t !== 'image' || m !== s) return;

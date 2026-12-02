@@ -2213,6 +2213,16 @@ try {
         return !vis('btnAccount') && !vis('hAcctBtn');
       }),
     );
+    /* the status bar shows once the document's page is in view: give it a moment */
+    await page
+      .waitForFunction(
+        () =>
+          document.body.dataset.skin === 'wps' &&
+          getComputedStyle(document.getElementById('statusBar')).display !== 'none',
+        null,
+        { timeout: 3000 },
+      )
+      .catch(() => {});
     check(
       'the WPS look is on, with its status bar',
       await page.evaluate(
@@ -3118,9 +3128,9 @@ try {
     await page.click('#qtSelect');
     const down = await state();
     check(
-      'tabs All tools, View, Edit, Draw, Tools, Convert, Sign; Edit shows the Page, Insert, Edit and Document tools together',
+      'tabs All tools, View, Edit, Draw, Photo, Tools, Convert, Sign; Edit shows the Page, Insert, Edit and Document tools together',
       JSON.stringify(first.tabs) ===
-        JSON.stringify(['All tools', 'View', 'Edit', 'Draw', 'Tools', 'Convert', 'Sign']) &&
+        JSON.stringify(['All tools', 'View', 'Edit', 'Draw', 'Photo', 'Tools', 'Convert', 'Sign']) &&
         first.lit === 'ribView' &&
         JSON.stringify(edit.panels) === JSON.stringify(['panDoc', 'panEdit', 'panInsert', 'panPage']),
       { first, edit },
@@ -3495,6 +3505,47 @@ try {
         !(await page.evaluate(() => document.getElementById('docTabs').hidden)),
       { tabs, inTab },
     );
+    /* side by side (View > Windows): the pane clicked is the active tab, so
+       Print and the rest of the top bar act on the document being worked on */
+    {
+      const activeId = () => page.evaluate(() => (window.ADDPDF.tabs.list().find((t) => t.active) || {}).id);
+      const mid = (sel) =>
+        page.evaluate((sel) => {
+          const r = (
+            sel ? document.querySelector('.app') : window.ADDPDF.tabs.frame(1)
+          ).getBoundingClientRect();
+          return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+        }, sel);
+      await page.evaluate(() => document.querySelector('.winopt[data-layout="2v"]').click());
+      await page.waitForTimeout(800);
+      let p = await mid(true);
+      await page.mouse.click(p.x, p.y);
+      await page.waitForTimeout(300);
+      const left = await activeId();
+      p = await mid(false);
+      await page.mouse.click(p.x, p.y);
+      await page.waitForTimeout(300);
+      const right = await activeId();
+      p = await mid(true);
+      await page.mouse.click(p.x, p.y);
+      await page.waitForTimeout(300);
+      const back = await activeId();
+      /* the second tab in view again afterwards, as the checks below expect */
+      p = await mid(false);
+      await page.mouse.click(p.x, p.y);
+      await page.waitForTimeout(300);
+      await page.evaluate(() => document.querySelector('.winopt[data-layout="1"]').click());
+      await page.waitForTimeout(500);
+      check(
+        'side by side, the pane clicked is the active tab (Print acts on it)',
+        left === 0 && right === 1 && back === 0,
+        {
+          left,
+          right,
+          back,
+        },
+      );
+    }
     /* light or dark, switched in the second tab, changes the bar and the first too */
     const uiOf = async () => ({
       app: await page.evaluate(() => document.body.dataset.ui),
@@ -4444,6 +4495,331 @@ try {
     );
     check('no errors on the page', errors.length === 0, errors);
     await wctx.close();
+  }
+
+  /* ---- Photo: a picture selected shows Photo in Properties; its edits are
+     settings beside the picture placed, live while a slider moves, one undo
+     step each, saved in the PDF and kept editable in the editable PDF ---- */
+  {
+    const { ctx, page, errors } = await fresh(browser);
+    await open(page, COLUMNS);
+    await page.evaluate(() => {
+      const c = document.createElement('canvas');
+      c.width = 1200;
+      c.height = 800;
+      const g = c.getContext('2d');
+      g.fillStyle = '#ffffff';
+      g.fillRect(0, 0, 1200, 800);
+      g.fillStyle = '#2f9e44';
+      g.fillRect(0, 560, 1200, 240);
+      g.fillStyle = '#e2483d';
+      g.beginPath();
+      g.arc(600, 380, 160, 0, 7);
+      g.fill();
+      const it = window.ADDPDF.S.items[0];
+      it.shapes.push({
+        t: 'image',
+        id: 'ph1',
+        url: c.toDataURL('image/jpeg', 0.92),
+        a: [100, 450],
+        b: [400, 650],
+        c: '#1C1F24',
+        w: 0,
+      });
+      window.ADDPDF.goTo(1);
+      window.ADDPDF.drawShapes(it);
+    });
+    const ib = await page.locator('.ins-mk image').first().boundingBox();
+    await page.mouse.click(ib.x + ib.width / 2, ib.y + ib.height / 2);
+    /* the Properties panel out on the right (open() showed the Pages) */
+    await page.evaluate(() => document.getElementById('tabProps').click());
+    await page.waitForTimeout(300);
+    const shown = await page.evaluate(() => ({
+      photo: !document.getElementById('mpPhoto').hidden,
+      head: document.querySelector('#ppPhoto .pphd') && document.querySelector('#ppPhoto .pphd').textContent,
+    }));
+    const img = () =>
+      page.evaluate(() => {
+        const s = window.ADDPDF.S.items[0].shapes.find((m) => m.t === 'image');
+        return {
+          ph: s.ph || null,
+          made: !!s.rend && s.rk === JSON.stringify(s.ph),
+          a: s.a,
+          b: s.b,
+          url: s.url.length,
+        };
+      });
+    const settle = () => page.evaluate(() => Promise.all(window.ADDPDF.beforeSave.map((f) => f())));
+    const url0 = (await img()).url;
+    const undo0 = await page.evaluate(() => window.ADDPDF.S.undo.length);
+    /* a slider: live as it moves, then one undo step */
+    for (const v of [10, 30, 45])
+      await page.evaluate((v) => {
+        const r = document.getElementById('ph_sat');
+        r.value = v;
+        r.dispatchEvent(new Event('input', { bubbles: true }));
+      }, v);
+    await page.waitForTimeout(300);
+    const liveHref = await page.evaluate(
+      () => document.querySelector('.ins-mk image').getAttribute('href').length,
+    );
+    await page.evaluate(() =>
+      document.getElementById('ph_sat').dispatchEvent(new Event('change', { bubbles: true })),
+    );
+    await page.click('.phf[data-f="sepia"]');
+    await page.click('#phRotR');
+    await settle();
+    const ed = await img();
+    const undo1 = await page.evaluate(() => window.ADDPDF.S.undo.length);
+    const w0 = 300,
+      h0 = 200;
+    check(
+      'Photo: a picture selected shows Photo in Properties; a slider is live, then kept as a setting; filter and turn too',
+      shown.photo &&
+        shown.head === 'Photo' &&
+        liveHref > 100 &&
+        ed.ph &&
+        ed.ph.adj.sat === 45 &&
+        ed.ph.filter === 'sepia' &&
+        ed.ph.rot === 90 &&
+        ed.made &&
+        ed.url === url0 &&
+        Math.abs(ed.b[0] - ed.a[0] - h0) < 1 &&
+        Math.abs(ed.b[1] - ed.a[1] - w0) < 1 &&
+        undo1 === undo0 + 3,
+      { shown, ed: { ph: ed.ph, made: ed.made }, undo0, undo1 },
+    );
+    /* undo and redo bring the settings back, and the picture made from them */
+    await page.evaluate(() => document.getElementById('btnUndo').click());
+    await page.waitForTimeout(300);
+    await settle();
+    const un = await img();
+    await page.evaluate(() => document.getElementById('btnRedo').click());
+    await page.waitForTimeout(300);
+    await settle();
+    const re = await img();
+    check(
+      'Photo: Undo takes the turn back, Redo brings it again, each with its picture',
+      un.ph && !un.ph.rot && un.made && re.ph && re.ph.rot === 90 && re.made,
+      { un: un.ph, re: re.ph },
+    );
+    /* the editable PDF, opened again: the same settings, still editable */
+    const dl = page.waitForEvent('download');
+    await page.evaluate(() =>
+      window.ADDPDF.saveDoc('project', { download: true, name: 'photo-editable.pdf' }),
+    );
+    const file = await (await dl).path();
+    await page.evaluate(() => (window.ADDPDF.isDirty = () => false));
+    await page.setInputFiles('#fileIn', {
+      name: 'photo-editable.pdf',
+      mimeType: 'application/pdf',
+      buffer: readFileSync(file),
+    });
+    await page
+      .waitForFunction(
+        () => window.ADDPDF.S.items[0] && window.ADDPDF.S.items[0].shapes.some((m) => m.t === 'image'),
+        null,
+        { timeout: 30000 },
+      )
+      .catch(() => {});
+    await page.waitForTimeout(500);
+    const back = await img().catch(() => null);
+    check(
+      'Photo: the editable PDF opens again with the picture placed and its settings, still editable',
+      !!back && JSON.stringify(back.ph) === JSON.stringify(re.ph) && back.made && back.url === url0,
+      { back: back && back.ph },
+    );
+    /* Original image: every edit taken away, the picture as placed */
+    const ib2 = await page.locator('.ins-mk image').first().boundingBox();
+    await page.mouse.click(ib2.x + ib2.width / 2, ib2.y + ib2.height / 2);
+    await page.waitForTimeout(300);
+    await page.click('#phOriginal');
+    await settle();
+    const orig = await img();
+    check(
+      'Photo: Original gives the picture back as it was placed',
+      !orig.ph && !orig.made && orig.url === url0,
+      orig.ph,
+    );
+    check('no errors on the page', errors.length === 0, errors);
+    await ctx.close();
+  }
+
+  /* ---- pixel selection (js/pxsel.js): Marquee, Lasso and Selection
+     flyouts; the Magic Wand and Rectangular Marquee select a photo's
+     pixels; Delete takes them away (a setting, undone), Ctrl+J makes a new
+     photo of them in place ---- */
+  {
+    const { ctx, page, errors } = await fresh(browser);
+    await open(page, COLUMNS);
+    await page.evaluate(() => {
+      const c = document.createElement('canvas');
+      c.width = 400;
+      c.height = 300;
+      const g = c.getContext('2d');
+      g.fillStyle = '#ffffff';
+      g.fillRect(0, 0, 400, 300);
+      g.fillStyle = '#e2483d';
+      g.beginPath();
+      g.arc(200, 150, 70, 0, 7);
+      g.fill();
+      const it = window.ADDPDF.S.items[0];
+      it.shapes.push({
+        t: 'image',
+        id: 'px1',
+        url: c.toDataURL('image/png'),
+        a: [100, 400],
+        b: [400, 625],
+        c: '#000',
+        w: 0,
+      });
+      window.ADDPDF.goTo(1);
+      window.ADDPDF.drawShapes(it);
+    });
+    const spot = (fx, fy) =>
+      page.evaluate(
+        ([fx, fy]) => {
+          const r = window.ADDPDF.S.items[0].anno.querySelector('.ins-mk image').getBoundingClientRect();
+          return [r.left + fx * r.width, r.top + fy * r.height];
+        },
+        [fx, fy],
+      );
+    const info = () => page.evaluate(() => window.ADDPDF.pxSel && window.ADDPDF.pxSel.get());
+    const settle = () => page.evaluate(() => Promise.all(window.ADDPDF.beforeSave.map((f) => f())));
+    const groups = await page.evaluate(() =>
+      ['pxmarquee', 'pxlasso', 'pxselect'].every((g) => !!document.getElementById('qg-' + g)),
+    );
+    /* the Photo tab, after Draw: its panel holds them all */
+    await page.click('#ribPhoto');
+    await page.waitForTimeout(300);
+    const tab = await page.evaluate(() => ({
+      order: [...document.querySelectorAll('#ribTabs .tab')]
+        .filter((t) => t.offsetParent)
+        .sort((a, b) => a.getBoundingClientRect().left - b.getBoundingClientRect().left)
+        .map((t) => t.textContent),
+      heads: [...document.querySelectorAll('#panPhoto .grp')].map((g) => g.dataset.head),
+      tools: document.querySelectorAll('#grpPixSel .btn').length,
+      shown: !document.getElementById('panPhoto').hidden,
+    }));
+    check(
+      'the Photo tab sits after Draw; its panel lists the photo actions and the pixel tools',
+      tab.order.indexOf('Photo') === tab.order.indexOf('Draw') + 1 &&
+        tab.heads.join() === 'Add photo,Selected photos,Select pixels,Selected pixels' &&
+        tab.tools === 7 &&
+        tab.shown,
+      tab,
+    );
+    /* the bar beside the page is the photo toolbar while the Photo tab is open */
+    const railOf = () =>
+      page.evaluate(() =>
+        [...document.getElementById('quickRail').children]
+          .filter((c) => c.offsetParent && c.id)
+          .map((c) => c.id),
+      );
+    const photoBar = await railOf();
+    await page.click('#qtMode');
+    await page.waitForTimeout(300);
+    const drawBar = await railOf();
+    await page.click('#qtMode');
+    await page.waitForTimeout(300);
+    check(
+      'two toolbars: the photo tools while the Photo tab is open, the drawing tools anywhere else, switched from the top of the bar',
+      photoBar.includes('qg-pxmarquee') &&
+        photoBar.includes('qtPhotoAdd') &&
+        !photoBar.includes('qg-pen') &&
+        !photoBar.includes('qg-shapes') &&
+        drawBar.includes('qg-pen') &&
+        !drawBar.includes('qg-pxmarquee') &&
+        (await page.evaluate(() => document.body.classList.contains('photo-ws'))),
+      { photoBar, drawBar },
+    );
+    await page.click('#tPx_pxwand');
+    let p = await spot(0.5, 0.5);
+    await page.mouse.click(p[0], p[1]);
+    await page.waitForTimeout(500);
+    const wand = await info();
+    const ants = await page.evaluate(() => document.querySelectorAll('image.pxants').length);
+    await page.keyboard.press('Delete');
+    await settle();
+    const gone = await page.evaluate(() => {
+      const s = window.ADDPDF.S.items[0].shapes.find((m) => m.id === 'px1');
+      return !!(s.ph && s.ph.ops && s.ph.ops.length === 1 && s.ph.ops[0].k === 'erase' && s.rend);
+    });
+    await page.keyboard.press('Control+z');
+    await page.waitForTimeout(500);
+    const back = await page.evaluate(() => !window.ADDPDF.S.items[0].shapes.find((m) => m.id === 'px1').ph);
+    check(
+      'pixel selection: Marquee, Lasso and Selection flyouts; the Magic Wand takes the disc, in marching ants; Delete takes it away; Undo brings it back',
+      groups && wand && wand.count > 14500 && wand.count < 16300 && ants === 1 && gone && back,
+      { groups, wand, ants, gone, back },
+    );
+    /* the Rectangular Marquee, then Ctrl+J: a new photo of those pixels in place */
+    await page.evaluate(() => window.ADDPDF.setTool('pxrect'));
+    const a = await spot(0, 0),
+      b = await spot(0.5, 1);
+    await page.mouse.move(a[0], a[1]);
+    await page.mouse.down();
+    await page.mouse.move(b[0], b[1], { steps: 6 });
+    await page.mouse.up();
+    await page.waitForTimeout(400);
+    const half = await info();
+    await page.keyboard.press('Control+j');
+    await page.waitForTimeout(800);
+    const made = await page.evaluate(() => {
+      const sh = window.ADDPDF.S.items[0].shapes.filter((m) => m.t === 'image');
+      return sh.length === 2 ? { iw: sh[1].iw, w: sh[1].b[0] - sh[1].a[0], x: sh[1].a[0] } : null;
+    });
+    check(
+      'pixel selection: the Rectangular Marquee takes the left half; Ctrl+J makes a new photo of it in place',
+      !!half &&
+        Math.abs(half.count - 60000) < 1500 &&
+        !!made &&
+        Math.abs(made.w - 150) < 2 &&
+        Math.abs(made.x - 100) < 1.5,
+      { half, made },
+    );
+    check('no errors on the page', errors.length === 0, errors);
+    await ctx.close();
+  }
+
+  /* ---- Save as Image (js/imgexport.js): JPG, PNG, WebP, TIFF, BMP from the Save dialog ---- */
+  {
+    const { ctx, page, errors } = await fresh(browser);
+    await open(page, COLUMNS);
+    const saveAs = async (type, pages) => {
+      await page.evaluate(() => window.ADDPDF.openSaveDialog(document.getElementById('btnSaveAs')));
+      await page.check('input[name="saveFmt"][value="image"]');
+      await page.click('input[name="saveImgType"][value="' + type + '"] + span');
+      await page.selectOption('#saveImgPages', pages);
+      await page.selectOption('#saveImgDpi', '96');
+      const dl = page.waitForEvent('download', { timeout: 30000 });
+      await page.click('#saveGo');
+      const d = await dl;
+      return { file: d.suggestedFilename(), bytes: readFileSync(await d.path()) };
+    };
+    const png = await saveAs('png', 'cur');
+    const bmp = await saveAs('bmp', 'cur');
+    const tif = await saveAs('tiff', 'all');
+    let ifds = 0;
+    for (
+      let off = tif.bytes.readUInt32LE(4);
+      off;
+      off = tif.bytes.readUInt32LE(off + 2 + tif.bytes.readUInt16LE(off) * 12)
+    )
+      ifds++;
+    check(
+      'Save as Image: PNG and BMP of this page, and every page in one multi-page TIFF',
+      png.file.endsWith('.png') &&
+        png.bytes.subarray(0, 4).toString('hex') === '89504e47' &&
+        bmp.file.endsWith('.bmp') &&
+        bmp.bytes.subarray(0, 2).toString() === 'BM' &&
+        tif.file.endsWith('.tif') &&
+        tif.bytes.subarray(0, 4).toString('hex') === '49492a00' &&
+        ifds === 2,
+      { png: png.file, bmp: bmp.file, tif: tif.file, ifds },
+    );
+    check('no errors on the page', errors.length === 0, errors);
+    await ctx.close();
   }
 } finally {
   await browser.close();

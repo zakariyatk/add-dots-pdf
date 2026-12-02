@@ -14,6 +14,8 @@ body.acro #ribTabs #ribAll { order: 0 }
 body.acro #ribTabs #ribView { order: 1 }
 body.acro #ribTabs #ribEdit { order: 2 }
 body.acro #ribTabs #ribDraw { order: 3 }
+/* Photo (js/toolbar.js): every tool for photos and their pixels, right after Draw */
+body.acro #ribTabs #ribPhoto { order: 3 }
 /* Tools (js/toolbar.js), the point-editing tools, right after Draw */
 body.acro #ribTabs #ribTools { order: 4 }
 body.acro #ribTabs #ribConvert { order: 5 }
@@ -294,3 +296,30 @@ body.acro .srail .statusbar .sbpct { order: 9; min-width: 0; text-align: center;
 body.acro .srail .statusbar [data-a="out"] { order: 10 }
 body.acro .srail .statusbar button { width: 36px; height: 32px; justify-content: center }
 body.acro .srail .statusbar svg { width: 19px; height: 19px }
+
+
+/* ---- pixel selection (js/pxsel.js): the gesture drawn, the brush, the bar ---- */
+.pxov { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; z-index: 60; overflow: visible }
+.pxov .pxovp { fill: none; stroke: #000; stroke-width: 1 }
+.pxov .pxovp2 { fill: none; stroke: #fff; stroke-width: 1; stroke-dasharray: 4 4 }
+.pxov .pxbrush { fill: none; stroke: #000; stroke-width: 1; stroke-dasharray: 3 2 }
+body.pxsel-mode .capture { cursor: crosshair }
+.pxbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px }
+.pxbar[hidden] { display: none }
+.pxbar .pxmodes { display: inline-flex; gap: 2px }
+.pxbar .pxm { width: 28px; height: 28px; padding: 0; display: inline-flex; align-items: center; justify-content: center;
+  border: 1px solid var(--line); border-radius: 4px; background: var(--chrome-2); color: var(--text) }
+.pxbar .pxm.on { border-color: var(--fill, #7B5CFF); color: var(--fill, #7B5CFF) }
+.pxbar .pxm svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.5 }
+.pxbar .pxopt { display: inline-flex; align-items: center; gap: 4px; font-size: 12px }
+.pxbar .pxopt[hidden] { display: none }
+.pxbar .pxopt input[type=number] { width: 54px; height: 26px; box-sizing: border-box }
+.pxbar .pxacts { display: flex; flex-wrap: wrap; gap: 4px; width: 100% }
+.pxbar .pxa { padding: 0 8px }
+.pxbar .pxopt input[type=checkbox] { width: 14px; height: 14px; margin: 0; flex: none }
+
+/* ---- two bars of tools (js/pxsel.js): the photo tools while the Photo tab
+   is open, the drawing tools anywhere else ---- */
+body.photo-ws #quickRail > :not(.ph-on) { display: none !important }
+body:not(.photo-ws) #quickRail > .ph-only { display: none !important }
+body.acro .qrail .qtmode { margin-bottom: 4px; border-bottom: 1px solid var(--line); border-radius: 8px 8px 0 0 }

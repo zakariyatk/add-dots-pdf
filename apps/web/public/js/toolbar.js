@@ -100,6 +100,32 @@
 
     X.addRibbonTab('ribTools', 'panTools');
 
+    /* the Photo tab and its panel, right after Draw (before Tools): every
+       tool for photos and their pixels, filled by js/photosel.js and
+       js/pxsel.js (a photo itself is picked and moved with Select and
+       Move); Properties shows a photo's own editing (js/photo.js) */
+    const photoTab = document.createElement('button');
+    photoTab.className = 'tab'; photoTab.id = 'ribPhoto'; photoTab.type = 'button';
+    photoTab.setAttribute('role', 'tab');
+    photoTab.setAttribute('aria-selected', 'false');
+    photoTab.setAttribute('aria-controls', 'panPhoto');
+    photoTab.textContent = 'Photo';
+    tab.insertAdjacentElement('afterend', photoTab);
+
+    const photoPanel = document.createElement('div');
+    photoPanel.className = 'rpan'; photoPanel.id = 'panPhoto'; photoPanel.hidden = true;
+    photoPanel.setAttribute('role', 'tabpanel');
+    photoPanel.setAttribute('aria-labelledby', 'ribPhoto');
+    panel.insertAdjacentElement('afterend', photoPanel);
+    [['grpPhotoAdd', 'Add photo'], ['grpPhotoActs', 'Selected photos'],
+      ['grpPixSel', 'Select pixels'], ['grpPixActs', 'Selected pixels']].forEach(function (g) {
+      const d = document.createElement('div');
+      d.className = 'grp'; d.id = g[0];
+      d.setAttribute('role', 'group'); d.setAttribute('aria-label', g[1]);
+      photoPanel.appendChild(d);
+    });
+    X.addRibbonTab('ribPhoto', 'panPhoto');
+
     /* ---------------- Pan and Select, first on every tab ---------------- */
 
     /* The two tools you move between most. Each tab gets its own copy at the

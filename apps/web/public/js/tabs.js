@@ -79,6 +79,13 @@
       if (files.length && X.openFiles) X.openFiles(files, { merge: !!e.data.merge });
     });
 
+    /* a click or the focus in here: with documents side by side (View >
+       Windows), this is the document being worked on, the one Print, Save
+       and the rest of the top bar then act on */
+    const touch = function () { up({ t: 'adpdf-tab-touch' }); };
+    document.addEventListener('pointerdown', touch, true);
+    window.addEventListener('focus', touch);
+
     /* the tab keys (Ctrl+Tab...) pressed in here are the bar's */
     document.addEventListener('keydown', function (e) {
       let k = null;
@@ -215,6 +222,21 @@
       document.body.classList.toggle('doctab-away', id !== 0);
       paint();
       if (t.frame) { try { t.frame.focus(); } catch (e) {} }
+    }
+
+    /* Documents side by side (View > Windows, js/winlayout.js): the one
+       clicked or typed in is the active one, as the pane in use, without
+       hiding the others. The top bar's Print, Save and the rest act on it
+       (js/appbar.js docWin), not on the tab last picked before the split. */
+    function touched(id) {
+      if (id === active || !document.body.classList.contains('winsplit') || !byId(id)) return;
+      active = id;
+      paint();
+    }
+    const app0 = document.querySelector('.app');
+    if (app0) {
+      app0.addEventListener('pointerdown', function () { touched(0); }, true);
+      app0.addEventListener('focusin', function () { touched(0); });
     }
 
     function newTab(files, merge) {
@@ -393,6 +415,7 @@
         return;
       }
       if (!t) return;
+      if (e.data.t === 'adpdf-tab-touch') { touched(t.id); return; }
       if (e.data.t === 'adpdf-tab-key') { if (t.id === active) tabKey(e.data.k); return; }
       if (e.data.t === 'adpdf-tab-ready') {
         t.ready = true;
