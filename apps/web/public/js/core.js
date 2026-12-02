@@ -8124,6 +8124,12 @@
       syncTextButtons();
     };
     document.addEventListener('selectionchange', ed.onSel);
+    /* the selection as it is when the focus goes to the panel (a font,
+       a size), before a selectionchange could tell of the last key */
+    ta.addEventListener('blur', function () {
+      const s = window.getSelection();
+      if (S.editing === ed && s.rangeCount && ta.contains(s.anchorNode)) ed.sel = edGetSel(ta);
+    });
     /* a triple-click takes the line it lands in, from one line break to the
        next (a paragraph of area text), as Illustrator's does; the browser
        would take the whole box, which has no paragraphs of its own */

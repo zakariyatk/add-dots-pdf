@@ -2072,7 +2072,7 @@ try {
           it && [...it.anno.querySelectorAll('text.tx')].find((e) => e.textContent.startsWith('Plain'));
         if (!el) return null;
         const r = el.getBoundingClientRect();
-        return { x: r.left + 4, y: r.top + r.height / 2 };
+        return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
       });
       let panel = null;
       if (tx2) {
