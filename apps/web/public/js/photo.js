@@ -32,6 +32,7 @@
    live; on letting go the full-size one is made, at the picture's own
    resolution. Each change is one undo step (core's snapshot), Undo and
    Redo bring back the settings and the copy made from them. */
+/* global FileReaderSync */
 (function () {
   'use strict';
 
@@ -797,7 +798,7 @@
       const s = sel(); if (!s) return;
       const ph = s.ph || {};
       if (!ph.adj && !ph.filter) { X.toast('Set some adjustments or a filter first, then save them as a preset'); return; }
-      const name = X.ask ? await X.ask('Name this preset', '', { placeholder: 'My look' }) : window.prompt('Name this preset');
+      const name = await X.ask('Name this preset', '', { title: 'Save preset', ok: 'Save' });
       if (!name || !String(name).trim()) return;
       const list = userPresets();
       list.push({ name: String(name).trim().slice(0, 40), adj: Object.assign({}, ph.adj || {}), filter: ph.filter || null, bwT: ph.bwT || null });

@@ -4486,6 +4486,152 @@ try {
     check('no errors on the page', errors.length === 0, errors);
     await wctx.close();
   }
+
+  /* ---- Photo: a picture selected shows Photo in Properties; its edits are
+     settings beside the picture placed, live while a slider moves, one undo
+     step each, saved in the PDF and kept editable in the editable PDF ---- */
+  {
+    const { ctx, page, errors } = await fresh(browser);
+    await open(page, COLUMNS);
+    await page.evaluate(() => {
+      const c = document.createElement('canvas');
+      c.width = 1200;
+      c.height = 800;
+      const g = c.getContext('2d');
+      g.fillStyle = '#ffffff';
+      g.fillRect(0, 0, 1200, 800);
+      g.fillStyle = '#2f9e44';
+      g.fillRect(0, 560, 1200, 240);
+      g.fillStyle = '#e2483d';
+      g.beginPath();
+      g.arc(600, 380, 160, 0, 7);
+      g.fill();
+      const it = window.ADDPDF.S.items[0];
+      it.shapes.push({
+        t: 'image',
+        id: 'ph1',
+        url: c.toDataURL('image/jpeg', 0.92),
+        a: [100, 450],
+        b: [400, 650],
+        c: '#1C1F24',
+        w: 0,
+      });
+      window.ADDPDF.goTo(1);
+      window.ADDPDF.drawShapes(it);
+    });
+    const ib = await page.locator('.ins-mk image').first().boundingBox();
+    await page.mouse.click(ib.x + ib.width / 2, ib.y + ib.height / 2);
+    await page.waitForTimeout(300);
+    const shown = await page.evaluate(() => ({
+      photo: !document.getElementById('mpPhoto').hidden,
+      head: document.querySelector('#ppPhoto .pphd') && document.querySelector('#ppPhoto .pphd').textContent,
+    }));
+    const img = () =>
+      page.evaluate(() => {
+        const s = window.ADDPDF.S.items[0].shapes.find((m) => m.t === 'image');
+        return {
+          ph: s.ph || null,
+          made: !!s.rend && s.rk === JSON.stringify(s.ph),
+          a: s.a,
+          b: s.b,
+          url: s.url.length,
+        };
+      });
+    const settle = () => page.evaluate(() => Promise.all(window.ADDPDF.beforeSave.map((f) => f())));
+    const url0 = (await img()).url;
+    const undo0 = await page.evaluate(() => window.ADDPDF.S.undo.length);
+    /* a slider: live as it moves, then one undo step */
+    for (const v of [10, 30, 45])
+      await page.evaluate((v) => {
+        const r = document.getElementById('ph_sat');
+        r.value = v;
+        r.dispatchEvent(new Event('input', { bubbles: true }));
+      }, v);
+    await page.waitForTimeout(300);
+    const liveHref = await page.evaluate(
+      () => document.querySelector('.ins-mk image').getAttribute('href').length,
+    );
+    await page.evaluate(() =>
+      document.getElementById('ph_sat').dispatchEvent(new Event('change', { bubbles: true })),
+    );
+    await page.click('.phf[data-f="sepia"]');
+    await page.click('#phRotR');
+    await settle();
+    const ed = await img();
+    const undo1 = await page.evaluate(() => window.ADDPDF.S.undo.length);
+    const w0 = 300,
+      h0 = 200;
+    check(
+      'Photo: a picture selected shows Photo in Properties; a slider is live, then kept as a setting; filter and turn too',
+      shown.photo &&
+        shown.head === 'Photo' &&
+        liveHref > 100 &&
+        ed.ph &&
+        ed.ph.adj.sat === 45 &&
+        ed.ph.filter === 'sepia' &&
+        ed.ph.rot === 90 &&
+        ed.made &&
+        ed.url === url0 &&
+        Math.abs(ed.b[0] - ed.a[0] - h0) < 1 &&
+        Math.abs(ed.b[1] - ed.a[1] - w0) < 1 &&
+        undo1 === undo0 + 3,
+      { shown, ed: { ph: ed.ph, made: ed.made }, undo0, undo1 },
+    );
+    /* undo and redo bring the settings back, and the picture made from them */
+    await page.evaluate(() => document.getElementById('btnUndo').click());
+    await page.waitForTimeout(300);
+    await settle();
+    const un = await img();
+    await page.evaluate(() => document.getElementById('btnRedo').click());
+    await page.waitForTimeout(300);
+    await settle();
+    const re = await img();
+    check(
+      'Photo: Undo takes the turn back, Redo brings it again, each with its picture',
+      un.ph && !un.ph.rot && un.made && re.ph && re.ph.rot === 90 && re.made,
+      { un: un.ph, re: re.ph },
+    );
+    /* the editable PDF, opened again: the same settings, still editable */
+    const dl = page.waitForEvent('download');
+    await page.evaluate(() =>
+      window.ADDPDF.saveDoc('project', { download: true, name: 'photo-editable.pdf' }),
+    );
+    const file = await (await dl).path();
+    await page.evaluate(() => (window.ADDPDF.isDirty = () => false));
+    await page.setInputFiles('#fileIn', {
+      name: 'photo-editable.pdf',
+      mimeType: 'application/pdf',
+      buffer: readFileSync(file),
+    });
+    await page
+      .waitForFunction(
+        () => window.ADDPDF.S.items[0] && window.ADDPDF.S.items[0].shapes.some((m) => m.t === 'image'),
+        null,
+        { timeout: 30000 },
+      )
+      .catch(() => {});
+    await page.waitForTimeout(500);
+    const back = await img().catch(() => null);
+    check(
+      'Photo: the editable PDF opens again with the picture placed and its settings, still editable',
+      !!back && JSON.stringify(back.ph) === JSON.stringify(re.ph) && back.made && back.url === url0,
+      { back: back && back.ph },
+    );
+    /* Original image: every edit taken away, the picture as placed */
+    const ib2 = await page.locator('.ins-mk image').first().boundingBox();
+    await page.mouse.click(ib2.x + ib2.width / 2, ib2.y + ib2.height / 2);
+    await page.waitForTimeout(300);
+    await page.click('#phOriginal');
+    await settle();
+    const orig = await img();
+    check(
+      'Photo: Original gives the picture back as it was placed',
+      !orig.ph && !orig.made && orig.url === url0,
+      orig.ph,
+    );
+    check('no errors on the page', errors.length === 0, errors);
+    await ctx.close();
+  }
 } finally {
   await browser.close();
   server.kill();
