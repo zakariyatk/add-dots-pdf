@@ -1519,3 +1519,19 @@
   .savedlg .sd-btns .btn{min-width:78px;height:32px;padding:0 14px}
   /* on a phone the popover is a sheet across the bottom: full width */
   @media (max-width:640px){ .pop.savedlg{width:auto} }
+/* the Save dialog's Image format (js/imgexport.js) */
+.savedlg .saveimg{display:flex;flex-direction:column;gap:8px;margin:-4px 0 10px;padding:10px;border:1px solid var(--line);border-radius:8px}
+.savedlg .saveimg[hidden]{display:none}
+.savedlg .si-types{display:flex;gap:4px;flex-wrap:wrap}
+.savedlg .si-types label{flex:1 1 0;min-width:48px}
+.savedlg .si-types input{position:absolute;opacity:0;pointer-events:none}
+.savedlg .si-types span{display:block;text-align:center;padding:6px 0;border:1px solid var(--line);border-radius:6px;font-size:12px;font-weight:600;cursor:pointer;color:var(--text)}
+.savedlg .si-types input:checked+span{border-color:var(--btn,#7B5CFF);color:var(--btn,#7B5CFF);background:color-mix(in srgb,var(--btn,#7B5CFF) 10%,transparent)}
+.savedlg .si-types input:focus-visible+span{outline:2px solid var(--btn,#7B5CFF);outline-offset:1px}
+.savedlg .si-row{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:12px}
+.savedlg .si-row label{color:var(--text-dim);font-size:11.5px}
+.savedlg .si-row select,.savedlg .si-row input{height:28px;font-size:12px;min-width:0;flex:1 1 90px}
+.savedlg .si-row [hidden]{display:none}
+.savedlg .si-note{font-size:11.5px;color:var(--text-dim)}
+.savedlg .si-more{display:block;width:100%;margin:-2px 0 10px;padding:4px 0;border:0;background:none;color:var(--btn,#7B5CFF);font-size:12px;text-align:left;cursor:pointer}
+.savedlg .si-more:hover{text-decoration:underline}

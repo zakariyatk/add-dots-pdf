@@ -9193,9 +9193,10 @@
     return r ? r.value : 'pdf';
   }
   function syncSaveFmt() {
-    const project = saveFmt() === 'project';
-    $('saveFlatRow').hidden = project;
-    $('savePhotosRow').hidden = project || !livePins().length;
+    const project = saveFmt() === 'project', image = saveFmt() === 'image';
+    $('saveFlatRow').hidden = project || image;
+    $('savePhotosRow').hidden = project || image || !livePins().length;
+    if (EXT.imageSave) EXT.imageSave.sync(image);
     const off = offBoard();
     /* a standard PDF that leaves something out says so, as a notice */
     const warn = !project && (off.out || off.edge);
@@ -9592,6 +9593,15 @@
   }
 
   async function pageToJpeg(it, dpi, q, noPins) {
+    const cv = await pageCanvas(it, dpi, noPins);
+    const blob = await canvasJpeg(cv, q);
+    cv.width = cv.height = 1;     /* drop the bitmap before the next page starts */
+    return blob;
+  }
+  /* A page drawn as an image, as it reads on screen (rotated, cropped,
+     every mark on it), `dpi` dots an inch: the canvas, for JPG here and the
+     other image formats (js/imgexport.js) */
+  async function pageCanvas(it, dpi, noPins) {
     await ensurePage(it);
     /* the viewer may be painting this same page — let that finish first */
     if (it.task) { try { await it.task.promise; } catch (e) {} }
@@ -9613,9 +9623,7 @@
       const img = await svgImage(svg);
       if (img) ctx.drawImage(img, ox, oy, vp.width, vp.height);
     }
-    const blob = await canvasJpeg(cv, q);
-    cv.width = cv.height = 1;     /* drop the bitmap before the next page starts */
-    return blob;
+    return cv;
   }
 
   function jpgUpdate(keepNote) {
@@ -11279,7 +11287,9 @@
       /* the name follows: an editable copy told apart from the plain one */
       const n = $('saveName').value.trim();
       if (saveFmt() === 'project' && !/-editable\.pdf$/i.test(n) && !(S.target && S.target.kind === 'project') && S.fileKind !== 'project') {
-        $('saveName').value = n.replace(/(-edited)?\.pdf$/i, '') + '-editable.pdf';
+        $('saveName').value = n.replace(/(-edited)?\.(pdf|jpe?g|png|webp|tiff?|bmp)$/i, '') + '-editable.pdf';
+      } else if (saveFmt() === 'pdf' && !/\.pdf$/i.test(n)) {
+        $('saveName').value = n.replace(/\.(jpe?g|png|webp|tiff?|bmp|zip)$/i, '').replace(/(-p\d+|-(jpg|png|webp|tif|bmp))+$/i, '') + '.pdf';
       }
       syncSaveFmt();
     });
@@ -11290,6 +11300,8 @@
   $('btnQPrint').addEventListener('click', printDoc);
   $('saveCancel').addEventListener('click', closePops);
   $('saveGo').addEventListener('click', function () {
+    /* pages as pictures (js/imgexport.js) */
+    if (saveFmt() === 'image' && EXT.imageSave) { EXT.imageSave.go(); return; }
     const photos = !$('savePhotosRow').hidden && $('savePhotos').checked;
     const kind = saveFmt(), name = pdfName($('saveName').value), std = { photos: photos };
     /* Save, the kind and name as before: back onto the same file */
@@ -12185,6 +12197,7 @@
   Object.assign(EXT, {
     S: S, SVGNS: SVGNS, COLORS: COLORS, WIDTHS: WIDTHS, FONTS: FONTS,
     $: $, toast: toast, ask: ask, dialog: dialog, esc: esc, icon: icon, refreshHello: refreshHello, ICON: ICON, download: download, zipStore: zipStore,
+    pageCanvas: pageCanvas, parseRanges: parseRanges, formatRanges: formatRanges, pickedPages: pickedPages,
     snapLine: snapLine, snapBox: snapBox, constrainPt: constrainPt,
     selList: selList, setGroup: setGroup, markKids: markKids,
     nudgeIncrement: nudgeIncrement, copiesUnder: copiesUnder,

@@ -666,7 +666,49 @@
       <span class="fmt-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M6 2.5h8.5L19 7v14.5H6z"/><path d="M14 2.5V7h5"/><path d="M9 17.5l1-3.2 4.6-4.6 2.2 2.2-4.6 4.6z"/></svg></span>
       <span class="fmt-txt"><b>Editable PDF</b><i>Opens here with every object, layer and the pasteboard; other readers show the pages</i></span>
     </label>
+    <label class="fmt">
+      <input type="radio" name="saveFmt" value="image">
+      <span class="fmt-ico" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="15" rx="1.5"/><circle cx="8.5" cy="9.5" r="1.6"/><path d="M4 18l5-5 4 4 2.5-2.5L20 18"/></svg></span>
+      <span class="fmt-txt"><b>Image</b><i>JPG, PNG, WebP, TIFF or BMP: each page a picture, with everything on it</i></span>
+    </label>
   </div>
+  <!-- pages as pictures (js/imgexport.js) -->
+  <div class="saveimg" id="saveImgOpts" hidden>
+    <div class="si-types" role="radiogroup" aria-label="Image type">
+      <label><input type="radio" name="saveImgType" value="jpg" checked><span>JPG</span></label>
+      <label><input type="radio" name="saveImgType" value="png"><span>PNG</span></label>
+      <label><input type="radio" name="saveImgType" value="webp"><span>WebP</span></label>
+      <label><input type="radio" name="saveImgType" value="tiff"><span>TIFF</span></label>
+      <label><input type="radio" name="saveImgType" value="bmp"><span>BMP</span></label>
+    </div>
+    <div class="si-row">
+      <label for="saveImgPages">Pages</label>
+      <select id="saveImgPages" aria-label="Which pages">
+        <option value="all">All pages</option>
+        <option value="cur">This page</option>
+        <option value="range">Pages…</option>
+      </select>
+      <input id="saveImgRange" placeholder="e.g. 1-3, 7" autocomplete="off" spellcheck="false" aria-label="Page numbers" hidden>
+    </div>
+    <div class="si-row">
+      <label for="saveImgDpi">Detail</label>
+      <select id="saveImgDpi" aria-label="Image detail">
+        <option value="96">Screen · 96 dpi</option>
+        <option value="150" selected>Good · 150 dpi</option>
+        <option value="200">Sharp · 200 dpi</option>
+        <option value="300">Print · 300 dpi</option>
+        <option value="600">Fine print · 600 dpi</option>
+      </select>
+      <label for="saveImgQ" id="saveImgQLbl">Quality</label>
+      <select id="saveImgQ" aria-label="Image quality">
+        <option value="0.92" selected>High</option>
+        <option value="0.8">Balanced</option>
+        <option value="0.65">Small file</option>
+      </select>
+    </div>
+    <div class="si-note" id="saveImgNote"></div>
+  </div>
+  <button type="button" class="si-more" id="saveOther" title="Word, Excel, PowerPoint, text and CAD: the Convert tab">More formats: Word, Excel, PowerPoint, text, CAD…</button>
   <div class="sd-notice" id="saveFmtNote" role="status"></div>
   <div class="sd-opts">
     <label class="chk" id="saveFlatRow" title="On: text, drawings and measurements are painted into the page, so they stay fixed in every PDF reader, in the order you stacked them. Off: highlights, notes, ink, boxes, lines, text boxes and stamps are saved as PDF comments, which other readers can move and edit, and they always sit above the page."><input type="checkbox" id="saveFlat" checked="">
@@ -1217,6 +1259,7 @@
 <script src="js/toolgroups.js"></script>
 <script src="js/photosel.js"></script>
 <script src="js/pxsel.js"></script>
+<script src="js/imgexport.js"></script>
 <script src="js/appbar.js"></script>
 <script src="js/prefs.js"></script>
 <script src="js/build.js"></script>

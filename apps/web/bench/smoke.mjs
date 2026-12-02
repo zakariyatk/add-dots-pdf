@@ -4771,6 +4771,46 @@ try {
     check('no errors on the page', errors.length === 0, errors);
     await ctx.close();
   }
+
+  /* ---- Save as Image (js/imgexport.js): JPG, PNG, WebP, TIFF, BMP from the Save dialog ---- */
+  {
+    const { ctx, page, errors } = await fresh(browser);
+    await open(page, COLUMNS);
+    const saveAs = async (type, pages) => {
+      await page.evaluate(() => window.ADDPDF.openSaveDialog(document.getElementById('btnSaveAs')));
+      await page.check('input[name="saveFmt"][value="image"]');
+      await page.click('input[name="saveImgType"][value="' + type + '"] + span');
+      await page.selectOption('#saveImgPages', pages);
+      await page.selectOption('#saveImgDpi', '96');
+      const dl = page.waitForEvent('download', { timeout: 30000 });
+      await page.click('#saveGo');
+      const d = await dl;
+      return { file: d.suggestedFilename(), bytes: readFileSync(await d.path()) };
+    };
+    const png = await saveAs('png', 'cur');
+    const bmp = await saveAs('bmp', 'cur');
+    const tif = await saveAs('tiff', 'all');
+    let ifds = 0;
+    for (
+      let off = tif.bytes.readUInt32LE(4);
+      off;
+      off = tif.bytes.readUInt32LE(off + 2 + tif.bytes.readUInt16LE(off) * 12)
+    )
+      ifds++;
+    check(
+      'Save as Image: PNG and BMP of this page, and every page in one multi-page TIFF',
+      png.file.endsWith('.png') &&
+        png.bytes.subarray(0, 4).toString('hex') === '89504e47' &&
+        bmp.file.endsWith('.bmp') &&
+        bmp.bytes.subarray(0, 2).toString() === 'BM' &&
+        tif.file.endsWith('.tif') &&
+        tif.bytes.subarray(0, 4).toString('hex') === '49492a00' &&
+        ifds === 2,
+      { png: png.file, bmp: bmp.file, tif: tif.file, ifds },
+    );
+    check('no errors on the page', errors.length === 0, errors);
+    await ctx.close();
+  }
 } finally {
   await browser.close();
   server.kill();
