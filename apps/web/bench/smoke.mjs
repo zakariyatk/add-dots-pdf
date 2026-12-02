@@ -4699,6 +4699,30 @@ try {
         tab.shown,
       tab,
     );
+    /* the bar beside the page is the photo toolbar while the Photo tab is open */
+    const railOf = () =>
+      page.evaluate(() =>
+        [...document.getElementById('quickRail').children]
+          .filter((c) => c.offsetParent && c.id)
+          .map((c) => c.id),
+      );
+    const photoBar = await railOf();
+    await page.click('#qtMode');
+    await page.waitForTimeout(300);
+    const drawBar = await railOf();
+    await page.click('#qtMode');
+    await page.waitForTimeout(300);
+    check(
+      'two toolbars: the photo tools while the Photo tab is open, the drawing tools anywhere else, switched from the top of the bar',
+      photoBar.includes('qg-pxmarquee') &&
+        photoBar.includes('qtPhotoAdd') &&
+        !photoBar.includes('qg-pen') &&
+        !photoBar.includes('qg-shapes') &&
+        drawBar.includes('qg-pen') &&
+        !drawBar.includes('qg-pxmarquee') &&
+        (await page.evaluate(() => document.body.classList.contains('photo-ws'))),
+      { photoBar, drawBar },
+    );
     await page.click('#tPx_pxwand');
     let p = await spot(0.5, 0.5);
     await page.mouse.click(p[0], p[1]);

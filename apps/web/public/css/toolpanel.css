@@ -317,3 +317,9 @@ body.pxsel-mode .capture { cursor: crosshair }
 .pxbar .pxacts { display: flex; flex-wrap: wrap; gap: 4px; width: 100% }
 .pxbar .pxa { padding: 0 8px }
 .pxbar .pxopt input[type=checkbox] { width: 14px; height: 14px; margin: 0; flex: none }
+
+/* ---- two bars of tools (js/pxsel.js): the photo tools while the Photo tab
+   is open, the drawing tools anywhere else ---- */
+body.photo-ws #quickRail > :not(.ph-on) { display: none !important }
+body:not(.photo-ws) #quickRail > .ph-only { display: none !important }
+body.acro .qrail .qtmode { margin-bottom: 4px; border-bottom: 1px solid var(--line); border-radius: 8px 8px 0 0 }

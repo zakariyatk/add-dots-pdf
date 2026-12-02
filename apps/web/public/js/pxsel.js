@@ -1037,6 +1037,87 @@
       if (twin) { sel.s = twin; ants.key = ''; X.drawShapes(it); paintBar(); } else dropSel();
     });
 
+    /* ---------------- two bars of tools: Photo and drawing ----------------
+       The bar beside the page (#quickRail) is one of two sets, as
+       Photoshop's toolbar is to Illustrator's: while the Photo tab is open,
+       the photo tools only (Select, Move, the three groups above, Add
+       photo, Crop photo, Rotate, the Hand and Zoom, the rulers); anywhere
+       else the drawing tools, without the photo ones. The button at its top
+       goes from one to the other (the Photo tab, or back to Draw). */
+    const rail = $('quickRail'), panPhoto = $('panPhoto');
+    if (rail && panPhoto) {
+      const svgB = function (d) { return '<svg viewBox="0 0 24 24" aria-hidden="true">' + d + '</svg>'; };
+      const railBtn = function (id, title, icon, fn) {
+        const b = document.createElement('button');
+        b.type = 'button'; b.className = 'btn'; b.id = id;
+        b.title = title; b.setAttribute('aria-label', title);
+        b.innerHTML = svgB(icon);
+        b.addEventListener('click', fn);
+        return b;
+      };
+      const PHOTO_ICON = '<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.8"/><path d="M4 18l5.5-5.5 4 4 2.5-2.5L21 19"/>';
+      const VECTOR_ICON = '<path d="M4 20L14 4"/><circle cx="4" cy="20" r="1.8"/><circle cx="14" cy="4" r="1.8"/><path d="M14 4c4 2 6 6 6 10"/><rect x="18.5" y="13" width="3" height="3"/>';
+      const modeBtn = railBtn('qtMode', '', PHOTO_ICON, function () {
+        const to = photoWs() ? $('ribDraw') : $('ribPhoto');
+        if (to) to.click();
+      });
+      modeBtn.classList.add('qtmode');
+      const addBtn = railBtn('qtPhotoAdd', 'Add photo: pick one from this computer, then click where it goes',
+        '<rect x="3" y="5" width="15" height="12" rx="1.5"/><circle cx="7.5" cy="9.5" r="1.4"/><path d="M4 16l4-4 3 3 2-2 5 5"/><path d="M20 3v6M17 6h6"/>',
+        function () { const fi = $('insImgIn'); if (fi) fi.click(); });
+      const cropBtn = railBtn('qtPhotoCrop', 'Crop photo: the photo selected, kept whole (Remove crop gives it back)',
+        '<path d="M6 2v14a2 2 0 0 0 2 2h14"/><path d="M18 22V8a2 2 0 0 0-2-2H2"/>',
+        function () {
+          const s = S.sel && S.sel.it && X.selList().length === 1 ? S.sel.it.shapes[S.sel.i] : null;
+          if (!s || s.t !== 'image' || !X.openImageCrop) { X.toast('Select a photo with Select first'); return; }
+          X.openImageCrop(S.sel.it, s);
+        });
+      /* at the top, just under the grip; Add and Crop after the pixel tools */
+      const top = rail.querySelector('.qtop');
+      rail.insertBefore(modeBtn, top ? top.nextSibling : rail.firstChild);
+      const afterPx = $('qg-pxselect');
+      if (afterPx) { afterPx.insertAdjacentElement('afterend', cropBtn); afterPx.insertAdjacentElement('afterend', addBtn); }
+      if (X.toolGroups && X.toolGroups.registry) {
+        const reg = X.toolGroups.registry;
+        const k = reg.findIndex(function (e) { return e.id === 'pxselect'; });
+        if (k >= 0) reg.splice(k + 1, 0, { rail: 'qtPhotoAdd' }, { rail: 'qtPhotoCrop' });
+      }
+      /* what each bar holds */
+      const BOTH = ['qtMode', 'qtSelect', 'qtEditMove', 'qtRotate', 'qg-view', 'qbtnRulers'];
+      const PHOTO_ONLY = ['qg-pxmarquee', 'qg-pxlasso', 'qg-pxselect', 'qtPhotoAdd', 'qtPhotoCrop'];
+      function mark() {
+        Array.prototype.forEach.call(rail.children, function (el) {
+          const id = el.id || '';
+          el.classList.toggle('ph-on', el.classList.contains('qtop') || BOTH.indexOf(id) >= 0 || PHOTO_ONLY.indexOf(id) >= 0);
+          el.classList.toggle('ph-only', PHOTO_ONLY.indexOf(id) >= 0);
+        });
+      }
+      function photoWs() { return !panPhoto.hidden && S.items.length > 0; }
+      let was = null;
+      function setWs() {
+        const on = photoWs();
+        mark();
+        document.body.classList.toggle('photo-ws', on);
+        modeBtn.innerHTML = svgB(on ? VECTOR_ICON : PHOTO_ICON);
+        const label = on ? 'Drawing tools: back to the drawing toolbar (Draw tab)' : 'Photo tools: the photo toolbar (Photo tab)';
+        modeBtn.title = label; modeBtn.setAttribute('aria-label', label);
+        modeBtn.classList.toggle('on', on);
+        if (on === was) return;
+        was = on;
+        /* a tool of the other bar is put down for Select */
+        const t = S.tool;
+        const photoTool = isPx(t) || t === 'select' || t === 'pan' || t === 'zoombox';
+        if (on && !photoTool) X.setTool('select');
+        if (!on && isPx(t)) X.setTool('select');
+        if (X.toolGroups) X.toolGroups.close();
+      }
+      new MutationObserver(setWs).observe(panPhoto, { attributes: true, attributeFilter: ['hidden'] });
+      new MutationObserver(mark).observe(rail, { childList: true });
+      X.on('pages', setWs);
+      X.photoWs = { on: photoWs, sync: setWs };
+      setWs();
+    }
+
     X.pxSel = {
       get: function () { return sel ? { W: sel.W, H: sel.H, count: sel.m.reduce(function (n, v) { return n + (v >= 128 ? 1 : 0); }, 0),
         soft: sel.m.some(function (v) { return v > 0 && v < 255; }) } : null; },
