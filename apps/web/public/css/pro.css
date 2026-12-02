@@ -1546,6 +1546,8 @@ body:not([data-ui="light"]) .sw { border-color: rgba(255,255,255,.35) }
 }
 .swmore:hover { border-color: var(--text-dim) }
 .swmore i { width: 16px; height: 16px; border-radius: 2px; border: 1px solid rgba(0,0,0,.3); display: block }
+/* the selected text has more than one colour: a diagonal stroke, as Illustrator's mixed swatch */
+.swmore i.mixed { background: linear-gradient(to top right, transparent calc(50% - .75px), #E2483D calc(50% - .75px), #E2483D calc(50% + .75px), transparent calc(50% + .75px)) !important }
 .swmore b { font-weight: 400; font-size: 10px; color: var(--text-dim) }
 
 .swpop.palette {

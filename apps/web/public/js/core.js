@@ -2940,8 +2940,8 @@
         t.setAttribute('x', pt[0] + dx * S.scale); t.setAttribute('y', pt[1]);
         t.setAttribute('fill', ps.c);
         t.style.fillOpacity = shOp(s);
-        t.setAttribute('font-size', s.size * S.scale);
-        t.setAttribute('font-family', CSS_FONT[s.f]);
+        t.setAttribute('font-size', ps.size * S.scale);
+        t.setAttribute('font-family', CSS_FONT[ps.f] || CSS_FONT[s.f]);
         if (ps.b) t.setAttribute('font-weight', 'bold');
         if (ps.i) t.setAttribute('font-style', 'italic');
         if (ps.u || ps.k) t.style.textDecoration = textDecoLine(ps);
@@ -2952,7 +2952,7 @@
         } else if (pw) { t.setAttribute('textLength', pw * S.scale); t.setAttribute('lengthAdjust', 'spacingAndGlyphs'); }
         t.textContent = sp.text;
         g.appendChild(clicker(t));
-        dx += (pw || sp.text.length * s.size * 0.5) + cs * nch;
+        dx += (pw || sp.text.length * ps.size * 0.5) + cs * nch;
       });
     });
 
@@ -3920,6 +3920,8 @@
   }
   function markEdit(fn) {
     const s = selShape(); if (!s) return;
+    /* the text open in its box: on the words selected in it (editOpenText) */
+    if (editingSel() && editOpenText(fn)) { syncMarkPop(); return; }
     snapshot();
     /* a change made with a group selected goes to every member */
     const it = S.sel.it;
@@ -3965,19 +3967,20 @@
       const v = +this.value; markEdit(function (s) { if (v === 1) delete s.j; else s.j = v; });
     });
     $('mpFont').addEventListener('change', function () {
-      const v = this.value; markEdit(function (s) { s.f = v; });
+      const v = this.value; markEdit(function (s) { s.f = v; dropRuns(s, ['f']); });
     });
     /* with some bold and some not, the first press makes them all bold */
     const allOf = function (k) {
       const it = S.sel && S.sel.it;
       return !!it && selList().every(function (i) { const m = it.shapes[i]; return !m || m.t !== 'text' || !!m[k]; });
     };
-    $('mpBold').addEventListener('click', function () { const on = !allOf('b'); markEdit(function (s) { s.b = on; }); });
-    $('mpItal').addEventListener('click', function () { const on = !allOf('i'); markEdit(function (s) { s.i = on; }); });
+    const allOrSel = function (k) { const look = editingSel() ? textLook() : null; return look ? !!look[k] : allOf(k); };
+    $('mpBold').addEventListener('click', function () { const on = !allOrSel('b'); markEdit(function (s) { s.b = on; dropRuns(s, ['b']); }); });
+    $('mpItal').addEventListener('click', function () { const on = !allOrSel('i'); markEdit(function (s) { s.i = on; dropRuns(s, ['i']); }); });
     $('mpSize').addEventListener('change', function () {
       const v = parseFloat(this.value);
       if (isNaN(v)) { syncMarkPop(); return; }
-      markEdit(function (s) { s.size = Math.max(4, Math.min(300, v)); });
+      markEdit(function (s) { s.size = Math.max(4, Math.min(300, v)); dropRuns(s, ['size']); });
     });
     $('mpAngle').addEventListener('change', function () {
       const v = parseFloat(this.value);
@@ -4142,7 +4145,8 @@
       });
       pop.appendChild(n);
     }
-    buildPalette(pop, s[key], function (c) {
+    const look0 = key === 'c' && editingSel() ? textLook() : null;
+    buildPalette(pop, look0 ? (look0.c || '') : s[key], function (c) {
       /* a plain colour picked for the fill takes the place of a gradient */
       markEdit(function (x) { x[key] = c; if (key === 'c') delete x.nos; if (key === 'fill') delete x.grad; });
       closeSwatches();
@@ -4307,6 +4311,16 @@
       $('mpBold').classList.toggle('on', every(function (m) { return !!m.b; }));
       $('mpItal').classList.toggle('on', every(function (m) { return !!m.i; }));
       mixedInput($('mpSize'), shared(function (m) { return Math.round(m.size * 10) / 10; }));
+    }
+    /* the text open in its box: what the words selected in it have */
+    const look = editingSel() ? textLook() : null;
+    if (look) {
+      $('mpStrokeChip').style.background = look.c || '';
+      $('mpStrokeChip').className = look.c ? '' : 'mixed';
+      mixedSelect($('mpFont'), look.f || MIXED);
+      $('mpBold').classList.toggle('on', !!look.b);
+      $('mpItal').classList.toggle('on', !!look.i);
+      mixedInput($('mpSize'), look.size ? Math.round(look.size * 10) / 10 : MIXED);
     }
     mixedInput($('mpOpacity'), shared(function (m) { return Math.round(shOp(m) * 100); }));
     /* one: its own angle; several: 0, and a number typed turns them all by it */
@@ -7925,7 +7939,7 @@
     if (isMobile() && S.tool === 'text') setTool('select');
 
     if (!commit) { drawShapes(ed.it); return; }
-    if (!(GF && GF.is(ed.item.f)) && !WINANSI_OK.test(val)) {
+    if (!edFontsDraw(val, got.styles)) {
       toast('Built-in fonts cover Latin text only');
       drawShapes(ed.it);
       return;
@@ -8051,7 +8065,7 @@
       ta.style.minWidth = Math.max(isMobile() ? 150 : 90, box.width) + 'px';
       ta.style.minHeight = Math.max(box.height, editPx(item) * 1.35) + 'px';
     }
-    edRender(ta, String(item.text), edStyles(item));
+    edRender(ta, String(item.text), edStyles(item), item.size);
 
     /* no Apply or Cancel: as in Acrobat and Foxit, a click anywhere else,
        another tool, or Ctrl+Enter keeps the text; Esc takes it back */
@@ -8097,7 +8111,7 @@
       }
       if (got.dirty) {
         const caret = edGetSel(ta);
-        edRender(ta, got.text, got.styles);
+        edRender(ta, got.text, got.styles, ed.item.size);
         edSetSel(ta, caret[0], caret[1]);
       }
     });
@@ -8144,26 +8158,42 @@
   }
 
   /* ---- the text box's own editor ----
-     Word-style: bold, italic, underline, strikethrough and colour can go on
-     the selected words only. The editor holds one span a stretch of one style,
+     Word-style: font, size, bold, italic, underline, strikethrough and
+     colour can go on the selected words only. The editor holds one span a stretch of one style,
      its whole style in data-r, and a <br> a line break; it is read back into
      the mark's text and its style runs (engine: StyleRun) when it closes. */
-  const RUN_KEYS = ['c', 'b', 'i', 'u', 'k'];
+  const RUN_KEYS = ['f', 'size', 'c', 'b', 'i', 'u', 'k'];
   function baseStyle(item) {
-    return { c: String(item.c).toUpperCase(), b: !!item.b, i: !!item.i, u: !!item.u, k: !!item.k };
+    return { f: item.f, size: item.size, c: String(item.c).toUpperCase(), b: !!item.b, i: !!item.i, u: !!item.u, k: !!item.k };
   }
   /* the style of each character of a mark's text */
   function edStyles(item) {
     const text = String(item.text), base = baseStyle(item), out = [];
     let at = 0;
     (item.runs || []).forEach(function (r) {
-      const st = { c: r.c ? String(r.c).toUpperCase() : base.c, b: r.b != null ? !!r.b : base.b,
+      const st = { f: r.f || base.f, size: r.size > 0 ? r.size : base.size,
+                   c: r.c ? String(r.c).toUpperCase() : base.c, b: r.b != null ? !!r.b : base.b,
                    i: r.i != null ? !!r.i : base.i, u: r.u != null ? !!r.u : base.u,
                    k: r.k != null ? !!r.k : base.k };
       for (let j = 0; j < r.n && at < text.length; j++) out[at++] = st;
     });
     while (at < text.length) out[at++] = base;
     return out;
+  }
+  /* A style set on the whole text mark (selected, not open) goes on every
+     character: the runs lose their own value of it, and go when they have
+     nothing of their own left. */
+  function dropRuns(s, keys) {
+    if (!s || !s.runs) return;
+    const runs = [];
+    s.runs.forEach(function (r) {
+      const o = Object.assign({}, r);
+      keys.forEach(function (k) { delete o[k]; });
+      const last = runs[runs.length - 1];
+      if (last && RUN_KEYS.every(function (k) { return last[k] === o[k]; })) last.n += o.n;
+      else runs.push(o);
+    });
+    s.runs = runs.some(function (r) { return RUN_KEYS.some(function (k) { return k in r; }); }) ? runs : null;
   }
   function sameSt(p, q) {
     return RUN_KEYS.every(function (k) { return p[k] === q[k]; });
@@ -8181,7 +8211,9 @@
     });
     return any ? runs : null;
   }
-  function edRender(el, text, styles) {
+  /* base: the box's own size; a stretch of another size is drawn that much
+     bigger or smaller than the box's font (em), however the box is zoomed */
+  function edRender(el, text, styles, base) {
     el.textContent = '';
     let span = null, cur = null;
     for (let k = 0; k < text.length; k++) {
@@ -8192,6 +8224,8 @@
         span = document.createElement('span');
         span.dataset.r = JSON.stringify(st);
         span.style.color = st.c;
+        if (st.f) span.style.fontFamily = CSS_FONT[st.f];
+        if (st.size > 0 && base > 0) span.style.fontSize = (st.size / base) + 'em';
         span.style.fontWeight = st.b ? '700' : '400';
         span.style.fontStyle = st.i ? 'italic' : 'normal';
         span.style.textDecoration = textDecoLine(st);
@@ -8306,9 +8340,49 @@
       st[prop] = val;
       tg.got.styles[k] = st;
     }
-    edRender(ed.el, tg.got.text, tg.got.styles);
+    if (tg.whole && (prop === 'f' || prop === 'size')) edBoxFont(ed);
+    edRender(ed.el, tg.got.text, tg.got.styles, ed.item.size);
     ed.el.focus();
     edSetSel(ed.el, ed.sel[0], ed.sel[1]);
+  }
+  /* the box's own font and size, on the box itself */
+  function edBoxFont(ed) {
+    const ta = ed.el;
+    ta.style.fontFamily = CSS_FONT[ed.item.f];
+    ta.style.fontSize = editPx(ed.item) + 'px';
+    edSpacing(ta, ed.item);
+    if (ed.item.aw && ed.item.ah) ta.style.minHeight = (textRect(ed.item).h * S.scale) + 'px';
+  }
+  /* whether the text can be saved: the built-in fonts draw Latin only, so
+     a character in one of them must be one they have */
+  function edFontsDraw(text, styles) {
+    for (let k = 0; k < text.length; k++) {
+      const f = styles[k] && styles[k].f;
+      if (GF && GF.is(f)) continue;
+      if (!WINANSI_OK.test(text[k])) return false;
+    }
+    return true;
+  }
+  /* Font, size or colour from the panel while a box is open: on the
+     selected words only, the whole box when all of it is selected, and with
+     just the caret in the text the letters typed next. True when it went to
+     the box. */
+  function styleText(prop, val) {
+    const tg = editTarget();
+    if (!tg) return false;
+    if (tg.caret) {
+      const ed = tg.ed;
+      const st = Object.assign({}, (ed.pending && ed.pending.st) || {});
+      st[prop] = val;
+      ed.pending = { at: tg.a, st: st };
+      ed.el.focus();
+      edSetSel(ed.el, tg.a, tg.a);
+      syncTextButtons();
+      return true;
+    }
+    restyle(tg, prop, val);
+    syncTextButtons();
+    return true;
   }
   const STYLE_STATE = { b: 'bold', i: 'ital', u: 'underline', k: 'strike' };
   const STYLE_BTN = { b: 'txBold', i: 'txItal', u: 'txUnd', k: 'txStrike' };
@@ -8340,28 +8414,115 @@
     const tg = editTarget();
     if (!tg) return;
     c = String(c).toUpperCase();
-    if (tg.caret) {
-      const ed = tg.ed;
-      ed.pending = { at: tg.a, st: Object.assign((ed.pending && ed.pending.st) || {}, { c: c }) };
-      ed.el.focus();
-      edSetSel(ed.el, tg.a, tg.a);
-      return;
-    }
     if (tg.whole) tg.ed.el.style.color = c;
-    restyle(tg, 'c', c);
+    styleText('c', c);
   }
-  /* the B, I, U, S buttons show the style where the caret or selection is */
+  /* The text's properties in the panel show the selected text's, as Word
+     and Illustrator do: B, I, U, S, the font, the size and the colour of
+     the words selected (or of the letter before the caret, or what the
+     letters typed next will take). Where the selection mixes two, the field
+     is left blank. With no box open they show the tool's own. */
+  function selLook(tg) {
+    if (!tg) return null;
+    const ed = tg.ed;
+    const sts = !tg.got.text.length ? [baseStyle(ed.item)]
+      : tg.a === tg.b ? [tg.got.styles[Math.max(0, tg.a - 1)] || baseStyle(ed.item)]
+      : tg.got.styles.slice(tg.a, tg.b);
+    const pend = tg.a === tg.b && ed.pending ? ed.pending.st : null;
+    const look = {};
+    RUN_KEYS.forEach(function (k) {
+      if (pend && k in pend) { look[k] = pend[k]; return; }
+      const v0 = sts[0] && sts[0][k];
+      if (k === 'b' || k === 'i' || k === 'u' || k === 'k') look[k] = sts.every(function (st) { return st && st[k]; });
+      else look[k] = sts.every(function (st) { return st && st[k] === v0; }) ? v0 : null;
+    });
+    return look;
+  }
   function syncTextButtons() {
     const tg = editTarget();
+    const look = selLook(tg);
     Object.keys(STYLE_BTN).forEach(function (prop) {
-      let on = S[STYLE_STATE[prop]];
-      if (tg && tg.got.text.length) {
-        const sts = tg.a === tg.b ? [tg.got.styles[Math.max(0, tg.a - 1)]] : tg.got.styles.slice(tg.a, tg.b);
-        on = sts.every(function (st) { return st && st[prop]; });
-        if (tg.ed.pending && prop in tg.ed.pending.st) on = tg.ed.pending.st[prop];
-      }
+      const on = look ? look[prop] : S[STYLE_STATE[prop]];
       $(STYLE_BTN[prop]).classList.toggle('on', !!on);
     });
+    const f = look ? look.f : S.font, sz = look ? look.size : S.size, c = look ? look.c : S.color;
+    const fs = $('txFont');
+    if (fs && document.activeElement !== fs) {
+      if (f) fs.value = f;
+      if (!f || fs.value !== f) fs.selectedIndex = -1;
+    }
+    const si = $('txSize');
+    if (si && document.activeElement !== si) si.value = sz ? String(Math.round(sz * 10) / 10) : '';
+    const chip = $('swMoreChip');
+    if (chip) {
+      chip.style.background = c || 'transparent';
+      chip.classList.toggle('mixed', !c);
+    }
+    Array.prototype.forEach.call(document.querySelectorAll('#swatches .sw'), function (x) {
+      x.classList.toggle('on', !!c && x.dataset.c.toUpperCase() === String(c).toUpperCase());
+    });
+    if (look) {
+      const al = tg.ed.item.align || 'left';
+      ['L', 'C', 'R'].forEach(function (k) {
+        if ($('txAlign' + k)) $('txAlign' + k).classList.toggle('on', al === ({ L: 'left', C: 'center', R: 'right' })[k]);
+      });
+    } else ['L', 'C', 'R'].forEach(function (k) {
+      if ($('txAlign' + k)) $('txAlign' + k).classList.toggle('on', S.align === ({ L: 'left', C: 'center', R: 'right' })[k]);
+    });
+    if (EXT.syncTypePanel) EXT.syncTypePanel();
+    if (editingSel() && !$('markPop').hidden) syncMarkPop();
+  }
+  /* what the words selected in the open box have (selLook), or null */
+  function textLook() { return S.editing ? selLook(editTarget()) : null; }
+  /* the open box is the text mark selected: the Properties panel's
+     Character, colour and the rest speak for the words selected in it */
+  function editingSel() {
+    const ed = S.editing;
+    return !!(ed && ed.el && ed.idx >= 0 && S.sel && S.sel.it === ed.it && selList().indexOf(ed.idx) >= 0);
+  }
+  /* A change from the Properties panel while the box is open: fn is the
+     panel's own edit, run on the box's style as the selection shows it.
+     Font, size, colour, bold, italic, underline and strike it sets go on
+     the words selected (styleText); the rest (leading, tracking,
+     alignment, background…) on the box. The mark is written when the box
+     closes, as one undo step with the typing. */
+  function editOpenText(fn) {
+    const ed = S.editing;
+    if (!ed || !ed.el) return false;
+    const look = textLook() || {};
+    const view = Object.assign({}, ed.item);
+    RUN_KEYS.forEach(function (k) { if (look[k] != null) view[k] = look[k]; });
+    const set = {};
+    const px = new Proxy(view, {
+      set: function (o, k, v) { o[k] = v; set[k] = true; return true; },
+      deleteProperty: function (o, k) { delete o[k]; set[k] = true; return true; }
+    });
+    fn(px);
+    let box = false;
+    Object.keys(set).forEach(function (k) {
+      if (k === 'runs' || k === 'text') return;
+      if (RUN_KEYS.indexOf(k) >= 0) {
+        let v = view[k];
+        if (k === 'b' || k === 'i' || k === 'u' || k === 'k') v = !!v;
+        if (v == null || look[k] === v) return;
+        if (k === 'c') colorText(v); else styleText(k, v);
+        if (k === 'f' || k === 'size') {
+          const tg = editTarget();
+          if (tg && tg.whole) S[k === 'f' ? 'font' : 'size'] = v;
+        }
+        return;
+      }
+      if (k in view) ed.item[k] = view[k]; else delete ed.item[k];
+      box = true;
+    });
+    if (box) {
+      edBoxFont(ed);
+      const ta = ed.el;
+      ta.style.background = ed.item.bg ? cssRgba(ed.item.bg, ed.item.bgOp == null ? 1 : ed.item.bgOp)
+        : ed.item.patch ? ed.item.patch.c : 'transparent';
+    }
+    syncTextButtons();
+    return true;
   }
 
   /* ---------------- crop ---------------- */
@@ -10134,7 +10295,14 @@
   $('tText').addEventListener('click', function () { toggleTool('text'); });
   $('tCrop').addEventListener('click', function () { toggleTool('crop'); });
   $('tPin').addEventListener('click', function () { toggleTool('pin'); });
-  $('txFont').addEventListener('change', function () { S.font = $('txFont').value; liveStyle(); });
+  $('txFont').addEventListener('change', function () {
+    const v = $('txFont').value;
+    if (!v) return;
+    /* the next box starts in it, unless it went on part of this one */
+    const tg = editTarget();
+    if (!tg || tg.whole) S.font = v;
+    styleText('f', v);
+  });
   $('txBold').addEventListener('click', function () {
     toggleTextStyle('b');
   });
@@ -10147,17 +10315,24 @@
   $('txStrike').addEventListener('click', function () {
     toggleTextStyle('k');
   });
+  /* Enter keeps the size: its line break must not land in the open text
+     box, which takes the focus back as the size goes on its selection */
+  $('txSize').addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') { e.preventDefault(); this.blur(); }
+  });
   $('txSize').addEventListener('change', function () {
     const v = parseFloat($('txSize').value);
-    if (v > 0 && v < 400) S.size = v; else $('txSize').value = S.size;
-    liveStyle();
+    if (!(v > 0 && v < 400)) { syncTextButtons(); return; }
+    const tg = editTarget();
+    if (!tg || tg.whole) S.size = v;
+    styleText('size', v);
   });
   function setAlign(v) {
     S.align = v;
     ['L', 'C', 'R'].forEach(function (k) {
       $('txAlign' + k).classList.toggle('on', v === ({ L: 'left', C: 'center', R: 'right' })[k]);
     });
-    liveStyle();
+    liveStyle('align');
   }
   $('txAlignL').addEventListener('click', function () { setAlign('left'); });
   $('txAlignC').addEventListener('click', function () { setAlign('center'); });
@@ -10167,7 +10342,7 @@
   /* background fill: a colour-picker dropdown, same shape as the main tool
      colour swatch, plus an opacity slider and a "No background" escape */
   function paintBgChip() { $('txBgChip').style.background = S.bg || 'transparent'; }
-  function setBg(c) { S.bg = c; paintBgChip(); liveStyle(); }
+  function setBg(c) { S.bg = c; paintBgChip(); liveStyle('bg'); }
   (function () {
     const btn = $('txBgBtn'), pop = $('txBgPop');
     paintBgChip();
@@ -10189,7 +10364,7 @@
       e.stopPropagation(); setBg(null); pop.hidden = true;
     });
     $('txBgOp').addEventListener('input', function () {
-      S.bgOp = parseFloat($('txBgOp').value) / 100; liveStyle();
+      S.bgOp = parseFloat($('txBgOp').value) / 100; liveStyle('bg');
     });
     $('txBgOp').addEventListener('click', function (e) { e.stopPropagation(); });
     document.addEventListener('click', function (e) {
@@ -10197,16 +10372,14 @@
     });
   })();
 
-  /* apply font choices to an editor that is currently open */
-  function liveStyle() {
+  /* alignment and background on an editor that is open: the whole box's
+     (font and size go on the selection: styleText) */
+  function liveStyle(what) {
     const ed = S.editing;
     if (!ed) return;
-    ed.item.f = S.font;
-    ed.item.align = S.align; ed.item.bg = S.bg; ed.item.bgOp = S.bgOp;
-    const v = parseFloat($('txSize').value);
-    if (v > 0 && v < 400) ed.item.size = v;
+    if (what === 'align') ed.item.align = S.align;
+    if (what === 'bg') { ed.item.bg = S.bg; ed.item.bgOp = S.bgOp; }
     const ta = ed.el;
-    ta.style.fontFamily = CSS_FONT[ed.item.f];
     edSpacing(ta, ed.item);
     if (ed.item.bg) {
       ta.style.background = cssRgba(ed.item.bg, ed.item.bgOp == null ? 1 : ed.item.bgOp);
@@ -10961,7 +11134,12 @@
   }
 
   document.addEventListener('click', function (e) {
+    /* the text's properties (the Type tool's bar, or the Properties panel
+       with its Character section, colours and menus) work on the words
+       selected in the box, so a click there keeps it open */
     if (S.editing && !e.target.closest('.texted') && !e.target.closest('.modebar') &&
+        !(editingSel() && e.target.closest('#markPop, .tpmenu, #mpSwatches')) &&
+        !e.target.closest('#toolPalette, #txBgPop') &&
         Date.now() - S.editing.at > 350) {
       closeEditor(true);
     }
@@ -11997,6 +12175,19 @@
     resizeBoard: resizeBoard, renameBoard: renameBoard,
     /* a text mark's frame as the page shows it (area text: Auto Size grown) */
     textRect: textRect,
+    /* a style set on a whole text mark: its runs lose their own of it */
+    dropRuns: dropRuns,
+    /* the text open in its box (typepanel.js): what the words selected
+       in it have, and a change from the panel made on them */
+    textLook: function () { return editingSel() ? textLook() : null; },
+    editOpenText: function (fn) { return editingSel() && editOpenText(fn); },
+    /* its leading as the text in the box now is (auto follows the biggest size) */
+    openLeading: function () {
+      const ed = S.editing;
+      if (!ed || !ed.el) return null;
+      const got = edRead(ed.el, ed.item);
+      return E.leading({ size: ed.item.size, lh: ed.item.lh, runs: edRuns(got.styles, ed.item), text: got.text });
+    },
     setRibbon: function (id) { setRibbon(id); },
     setRail: setRail, openSheet: openSheet,
     removeItem: removeItem, moveItem: moveItem, rotateItem: rotateItem,
