@@ -4816,7 +4816,29 @@ try {
     const groups = await page.evaluate(() =>
       ['pxmarquee', 'pxlasso', 'pxselect'].every((g) => !!document.getElementById('qg-' + g)),
     );
-    await page.evaluate(() => window.ADDPDF.setTool('pxwand'));
+    /* the Photo tab, after Draw: its panel holds them all; it opens with Photo Select in hand */
+    await page.click('#ribPhoto');
+    await page.waitForTimeout(300);
+    const tab = await page.evaluate(() => ({
+      order: [...document.querySelectorAll('#ribTabs .tab')]
+        .filter((t) => t.offsetParent)
+        .sort((a, b) => a.getBoundingClientRect().left - b.getBoundingClientRect().left)
+        .map((t) => t.textContent),
+      heads: [...document.querySelectorAll('#panPhoto .grp')].map((g) => g.dataset.head),
+      tools: document.querySelectorAll('#grpPixSel .btn').length,
+      shown: !document.getElementById('panPhoto').hidden,
+      mode: window.ADDPDF.photoSel.mode(),
+    }));
+    check(
+      'the Photo tab sits after Draw; its panel lists photo and pixel tools; it opens with Photo Select in hand',
+      tab.order.indexOf('Photo') === tab.order.indexOf('Draw') + 1 &&
+        tab.heads.join() === 'Add photo,Select photos,Selected photos,Select pixels,Selected pixels' &&
+        tab.tools === 7 &&
+        tab.shown &&
+        tab.mode === 'select',
+      tab,
+    );
+    await page.click('#tPx_pxwand');
     let p = await spot(0.5, 0.5);
     await page.mouse.click(p[0], p[1]);
     await page.waitForTimeout(500);

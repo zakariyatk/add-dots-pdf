@@ -54,6 +54,7 @@
     /* ---------------- the options ---------------- */
 
     const opt = { mode: 'new', tol: 32, contig: true, brush: 24 };
+    const ribActs = [];      /* the actions' buttons on the Photo tab (below) */
     try { Object.assign(opt, JSON.parse(localStorage.getItem(KEEP) || '{}')); } catch (e) { /* the defaults */ }
     opt.mode = 'new';
     const keepOpt = function () {
@@ -828,6 +829,7 @@
     }
     function paintBar() {
       const t = S.tool;
+      ribActs.forEach(function (b) { b.disabled = b.dataset.act !== 'all' && !sel; });
       bar.hidden = !isPx(t);
       if (bar.hidden) return;
       bar.querySelectorAll('[data-mode]').forEach(function (b) {
@@ -873,6 +875,43 @@
       X.toolGroups.add({ id: 'pxmarquee', name: 'Marquee tools', tools: [T('pxrect', 'Rectangular Marquee Tool'), T('pxell', 'Elliptical Marquee Tool')] }, 'pen');
       X.toolGroups.add({ id: 'pxlasso', name: 'Lasso tools', tools: [T('pxlasso', 'Lasso Tool'), T('pxpoly', 'Polygonal Lasso Tool')] }, 'pen');
       X.toolGroups.add({ id: 'pxselect', name: 'Selection tools', tools: [T('pxobj', 'Object Selection Tool'), T('pxquick', 'Quick Selection Tool'), T('pxwand', 'Magic Wand Tool')] }, 'pen');
+    }
+
+    /* ---- on the Photo tab (js/toolbar.js): the tools and the actions, named ---- */
+    const NAME = { pxrect: 'Rectangular Marquee', pxell: 'Elliptical Marquee', pxlasso: 'Lasso', pxpoly: 'Polygonal Lasso',
+      pxobj: 'Object Selection', pxquick: 'Quick Selection', pxwand: 'Magic Wand' };
+    if ($('grpPixSel')) {
+      TOOLS.forEach(function (t) {
+        const b = document.createElement('button');
+        b.type = 'button'; b.className = 'btn'; b.id = 'tPx_' + t;
+        b.dataset.toolBtn = t;            /* core lights it with the tool */
+        b.dataset.label = NAME[t];
+        b.title = NAME[t] + ' Tool: ' + HINT[t];
+        b.setAttribute('aria-label', NAME[t] + ' Tool');
+        b.innerHTML = ICON[t];
+        b.addEventListener('click', function () { X.setTool(S.tool === t ? 'select' : t); });
+        $('grpPixSel').appendChild(b);
+      });
+      const AICON = {
+        all: '<rect x="3.5" y="3.5" width="17" height="17" rx="1" stroke-dasharray="2.6 2"/><path d="M8 12l3 3 5-6"/>',
+        none: '<rect x="4" y="4" width="16" height="16" rx="1" stroke-dasharray="2.6 2"/><path d="M9 9l6 6M15 9l-6 6"/>',
+        inv: '<rect x="3.5" y="3.5" width="17" height="17"/><rect x="8" y="8" width="8" height="8" stroke-dasharray="2.2 1.8"/>',
+        del: '<rect x="4" y="4" width="16" height="16" stroke-dasharray="2.6 2"/><path d="M8 8l8 8M16 8l-8 8" opacity=".5"/>',
+        crop: '<path d="M6 2v14a2 2 0 0 0 2 2h14"/><path d="M18 22V8a2 2 0 0 0-2-2H2"/>',
+        copy: '<rect x="3" y="3" width="11" height="11" stroke-dasharray="2.4 2"/><rect x="10" y="10" width="11" height="11" rx="1"/>',
+        cut: '<rect x="3" y="3" width="11" height="11" stroke-dasharray="2.4 2"/><rect x="10" y="10" width="11" height="11" rx="1"/><path d="M5 19l4-4M5 15l4 4"/>'
+      };
+      const LONG = { all: 'Select all pixels', none: 'Deselect', inv: 'Inverse', del: 'Delete pixels', crop: 'Crop to selection', copy: 'New photo from selection', cut: 'Cut to new photo' };
+      ACTS.forEach(function (a) {
+        const b = document.createElement('button');
+        b.type = 'button'; b.className = 'btn'; b.id = 'tPxA_' + a[0];
+        b.dataset.label = LONG[a[0]]; b.title = a[1]; b.setAttribute('aria-label', a[1]);
+        b.dataset.act = a[0];
+        b.innerHTML = '<svg viewBox="0 0 24 24">' + AICON[a[0]] + '</svg>';
+        b.addEventListener('click', function () { run(a[0]); });
+        $('grpPixActs').appendChild(b);
+        ribActs.push(b);
+      });
     }
 
     X.on('tool', function (t) {

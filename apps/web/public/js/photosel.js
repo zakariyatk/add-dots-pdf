@@ -172,11 +172,45 @@
       acts.appendChild(b);
     });
 
+    /* ---- the same, on the Photo tab (js/toolbar.js), listed with names ---- */
+    const ribSel = [], ribActs = [];
+    function ribBtn(host, id, label, title, icon, fn) {
+      if (!host) return null;
+      const b = button(id, title, icon);
+      b.dataset.label = label;
+      b.addEventListener('click', fn);
+      host.appendChild(b);
+      return b;
+    }
+    if ($('panPhoto')) {
+      /* a picture from this computer, placed with a click (js/insert.js) */
+      ribBtn($('grpPhotoAdd'), 'tPhotoAdd', 'Add photo', 'Add a photo from this computer, then click where it goes',
+        '<rect x="3" y="5" width="15" height="12" rx="1.5"/><circle cx="7.5" cy="9.5" r="1.4"/><path d="M4 16l4-4 3 3 2-2 5 5"/><path d="M20 3v6M17 6h6"/>',
+        function () { const fi = $('insImgIn'); if (fi) fi.click(); });
+      ribSel.push(ribBtn($('grpPhotoSel'), 'tPhotoSel', 'Photo Select', bSel.title, ICON.sel, function () { setMode(mode === 'select' ? null : 'select'); }));
+      ribSel.push(ribBtn($('grpPhotoSel'), 'tPhotoMove', 'Photo Move', bMove.title, ICON.move, function () { setMode(mode === 'move' ? null : 'move'); }));
+      [['deselect', 'Deselect'], ['invert', 'Invert selection'], ['all', 'Select all photos'], ['cut', 'Cut'],
+        ['copy', 'Copy'], ['paste', 'Paste'], ['del', 'Delete']].forEach(function (a) {
+        const src = acts.querySelector('[data-act="' + a[0] + '"]');
+        const b = ribBtn($('grpPhotoActs'), 'tPh_' + a[0], a[1], src ? src.title : a[1], ICON[a[0]], function () { ACT[a[0]](); });
+        if (b) { b.dataset.act = a[0]; ribActs.push(b); }
+      });
+      /* the Photo tab opened: Photo Select in hand, as a photo workspace */
+      $('ribPhoto').addEventListener('click', function () {
+        if (!mode && (S.tool === 'select' || S.tool === 'pan') && S.items.length) setMode('select');
+      });
+    }
+
     function paint() {
       bSel.classList.toggle('on', mode === 'select');
       bSel.setAttribute('aria-pressed', mode === 'select' ? 'true' : 'false');
       bMove.classList.toggle('on', mode === 'move');
       bMove.setAttribute('aria-pressed', mode === 'move' ? 'true' : 'false');
+      if (ribSel[0]) ribSel[0].classList.toggle('on', mode === 'select');
+      if (ribSel[1]) ribSel[1].classList.toggle('on', mode === 'move');
+      ribActs.forEach(function (b) {
+        b.disabled = ['deselect', 'cut', 'copy', 'del'].indexOf(b.dataset.act) >= 0 && !S.sel;
+      });
       acts.hidden = !mode;
       const any = !!S.sel;
       /* (on a phone there is no bar: the block is never on the page) */

@@ -14,6 +14,8 @@ body.acro #ribTabs #ribAll { order: 0 }
 body.acro #ribTabs #ribView { order: 1 }
 body.acro #ribTabs #ribEdit { order: 2 }
 body.acro #ribTabs #ribDraw { order: 3 }
+/* Photo (js/toolbar.js): every tool for photos and their pixels, right after Draw */
+body.acro #ribTabs #ribPhoto { order: 3 }
 /* Tools (js/toolbar.js), the point-editing tools, right after Draw */
 body.acro #ribTabs #ribTools { order: 4 }
 body.acro #ribTabs #ribConvert { order: 5 }
