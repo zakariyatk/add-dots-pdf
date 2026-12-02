@@ -141,7 +141,8 @@
       /* the Rotate, Gradient and Shape Builder tools (js/rotate.js, js/gradient.js,
          js/shapebuilder.js) are Select underneath too: none lit then */
       const sel = X.S.tool === 'select' && !document.body.classList.contains('rotate-mode') &&
-        !document.body.classList.contains('gradient-mode') && !document.body.classList.contains('shapebuilder-mode'),
+        !document.body.classList.contains('gradient-mode') && !document.body.classList.contains('shapebuilder-mode') &&
+        !document.body.classList.contains('photo-mode'),
         mv = document.body.classList.contains('move-mode');
       document.querySelectorAll('#tSelect, [data-tool-btn="select"]').forEach(function (el) {
         const isMove = el.dataset.move === '1';

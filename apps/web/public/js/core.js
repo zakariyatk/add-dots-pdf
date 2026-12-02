@@ -744,7 +744,7 @@
      which Redo (Ctrl+Y, Ctrl+Shift+Z) goes back to; any new change clears it.
      A module's own undo (EXT.undo, taking back a drag it cancelled) keeps
      nothing to redo. */
-  function capture() {
+  function capture(withSel) {
     const snap = S.items.map(function (it) {
       return {
         ref: it, src: it.src, num: it.num, rot: it.rot, added: it.added, name: it.name || null,
@@ -755,10 +755,13 @@
     /* the layers too (js/layers.js), so undoing a merge or a delete brings
        the layer back as well as its marks */
     snap.layers = S.layers ? S.layers.map(function (l) { return Object.assign({}, l); }) : null;
+    /* the selection too, for a step that only changed what is selected
+       (js/photosel.js: Deselect, Invert, Select All) */
+    if (withSel) snap.sel = S.sel && S.sel.it ? { ref: S.sel.it, idx: selList() } : { ref: null, idx: [] };
     return snap;
   }
-  function snapshot() {
-    S.undo.push(capture());
+  function snapshot(withSel) {
+    S.undo.push(capture(withSel));
     if (S.undo.length > 60) S.undo.shift();
     S.redo = [];
     setUndoState();
@@ -771,7 +774,7 @@
   async function undo(byReader) {
     const snap = S.undo.pop();
     if (!snap) return;
-    if (byReader === true) { S.redo.push(capture()); if (S.redo.length > 60) S.redo.shift(); }
+    if (byReader === true) { S.redo.push(capture(!!snap.sel)); if (S.redo.length > 60) S.redo.shift(); }
     setUndoState();
     await restore(snap);
     toast('Undone');
@@ -779,7 +782,7 @@
   async function redo() {
     const snap = S.redo.pop();
     if (!snap) return;
-    S.undo.push(capture());
+    S.undo.push(capture(!!snap.sel));
     if (S.undo.length > 60) S.undo.shift();
     setUndoState();
     await restore(snap);
@@ -802,6 +805,12 @@
     });
     if (snap.layers) S.layers = snap.layers;
     await syncAll();
+    /* a step that changed only the selection: it as it was */
+    if (snap.sel && snap.sel.ref && S.items.indexOf(snap.sel.ref) >= 0) {
+      setGroup(snap.sel.ref, snap.sel.idx);
+      redrawAll();
+      if (S.sel) syncMarkPop();
+    }
     EXT.emit('meta');
   }
 
@@ -3416,7 +3425,12 @@
     return [b[0], b[1]];
   }
 
+  /* EXT.pickFilter(mark): when set (Photo Select, js/photosel.js), only
+     the marks it allows are picked by a click, a box, Ctrl+A or a drag */
+  function pickable(s) { return !!s && (!EXT.pickFilter || EXT.pickFilter(s)); }
   function beginDrag(it, idx, e, mode, extra) {
+    /* not one this tool picks: the press goes on to the page (a box drag) */
+    if (mode === 'move' && !pickable(it.shapes[idx])) return;
     /* a right-click on a mark selects it, for the menu (js/pagemenu.js) */
     if (e.button === 2 && S.tool === 'select' && it.vp && it.shapes[idx] && it.shapes[idx].t !== 'pin') {
       if (!S.sel || S.sel.it !== it || selList().indexOf(idx) < 0) {
@@ -4916,7 +4930,10 @@
 
   stage.addEventListener('click', function (e) {
     if (marqueeDone) { marqueeDone = false; return; }   /* the end of a box drag is not a click */
-    if (S.tool === 'select' && S.sel && !e.target.closest('.anno')) {
+    /* nor is the end of a drag that began off the marks (Photo Move, js/photosel.js) */
+    if (S.draggedAt && Date.now() - S.draggedAt < 250) return;
+    /* a click off the marks lets go, as does one on a mark this tool does not pick */
+    if (S.tool === 'select' && S.sel && (!e.target.closest('.anno') || (EXT.pickFilter && !markUnder(e.target)))) {
       S.sel = null; S.multi = null;
       S.items.forEach(function (x) { drawShapes(x); });
       hideMarkPop();
@@ -4959,6 +4976,7 @@
     while (el && el.parentNode !== anno) el = el.parentNode;
     const i = el ? markKids(anno).indexOf(el) : -1;
     if (i < 0 || i >= it.shapes.length || NOT_SELECTABLE[it.shapes[i].t] || it.shapes[i].locked) return null;
+    if (!pickable(it.shapes[i])) return null;
     return { it: it, i: i };
   }
 
@@ -5117,7 +5135,7 @@
     const picked = m.add && S.sel && S.sel.it === it ? selList() : [];
     const kids = markKids(it.anno);
     it.shapes.forEach(function (s, i) {
-      if (NOT_SELECTABLE[s.t] || picked.indexOf(i) >= 0) return;
+      if (NOT_SELECTABLE[s.t] || picked.indexOf(i) >= 0 || !pickable(s)) return;
       const el = kids[i];
       if (!el || !el.getBBox) return;
       let b;
@@ -5128,7 +5146,7 @@
     /* a group caught in part comes along whole */
     const grouped = [];
     picked.forEach(function (i) {
-      groupMembers(it, i).forEach(function (k) { if (grouped.indexOf(k) < 0) grouped.push(k); });
+      groupMembers(it, i).forEach(function (k) { if (grouped.indexOf(k) < 0 && pickable(it.shapes[k])) grouped.push(k); });
     });
     setGroup(it, grouped);
     redrawAll();
@@ -5145,7 +5163,7 @@
     if (!it || !it.shapes.length) return;
     /* first, and alone: plain A is the Arrow tool's shortcut */
     e.preventDefault(); e.stopImmediatePropagation();
-    setGroup(it, it.shapes.map(function (s, i) { return NOT_SELECTABLE[s.t] ? -1 : i; })
+    setGroup(it, it.shapes.map(function (s, i) { return NOT_SELECTABLE[s.t] || !pickable(s) ? -1 : i; })
       .filter(function (i) { return i >= 0; }));
     redrawAll();
     if (S.sel) syncMarkPop();

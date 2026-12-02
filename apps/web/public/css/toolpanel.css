@@ -294,3 +294,12 @@ body.acro .srail .statusbar .sbpct { order: 9; min-width: 0; text-align: center;
 body.acro .srail .statusbar [data-a="out"] { order: 10 }
 body.acro .srail .statusbar button { width: 36px; height: 32px; justify-content: center }
 body.acro .srail .statusbar svg { width: 19px; height: 19px }
+
+/* ---- Photo selection (js/photosel.js): the actions under Photo Select and
+   Photo Move, while one of them is in hand ---- */
+.qrail .phacts { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 4px 0;
+  margin: 2px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line) }
+.qrail .phacts[hidden] { display: none }
+body.acro .qrail .phacts .btn { width: 32px; height: 30px; min-width: 32px }
+body.acro .qrail .phacts .btn svg { width: 18px; height: 18px }
+.qrail .phacts .btn:disabled { opacity: .35 }

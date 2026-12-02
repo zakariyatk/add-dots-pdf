@@ -397,8 +397,8 @@
         '<div class="pprow"><span>Pixels</span><b id="mpImgPx">—</b></div>' +
         '<div class="pprow" title="Effective resolution: the picture\'s pixels over the size it is placed at"><span>Resolution</span><b id="mpImgPpi">—</b></div>' +
         '<div class="ppbtns">' +
-          /* with Photo (js/photo.js) the crop is in its section */
-          '<button class="btn ppb" id="mpCropImg" type="button"' + (window.ADDPHOTO ? ' style="display:none"' : '') + '>Crop image…</button>' +
+          /* with Photo (js/photo.js) the crop is in its section, and this is hidden there */
+          '<button class="btn ppb" id="mpCropImg" type="button">Crop image…</button>' +
           '<button class="btn ppb" id="mpImgRatio" type="button" title="Back to the picture\'s own proportions: its height from its width">Original proportions</button>' +
         '</div>';
       /* the picture's own size, once per picture */

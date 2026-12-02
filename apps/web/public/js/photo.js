@@ -638,6 +638,10 @@
     const pop = $('markPop');
     if (!pop) return;
     X.photo = { href: href, ensure: ensure, clean: clean, apply: apply, sel: sel };
+    /* the crop is Photo's now: the Image section's own button goes */
+    const imgSec = X.markPop && X.markPop.image && X.markPop.image.el;
+    const oldCrop = (imgSec && imgSec.querySelector('#mpCropImg')) || $('mpCropImg');
+    if (oldCrop) oldCrop.style.display = 'none';
     /* the page draws the picture as edited (insert.js) */
     X.photoHref = href;
 
