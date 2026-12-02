@@ -2213,6 +2213,16 @@ try {
         return !vis('btnAccount') && !vis('hAcctBtn');
       }),
     );
+    /* the status bar shows once the document's page is in view: give it a moment */
+    await page
+      .waitForFunction(
+        () =>
+          document.body.dataset.skin === 'wps' &&
+          getComputedStyle(document.getElementById('statusBar')).display !== 'none',
+        null,
+        { timeout: 3000 },
+      )
+      .catch(() => {});
     check(
       'the WPS look is on, with its status bar',
       await page.evaluate(
