@@ -1,8 +1,8 @@
 /* Add Dots PDF — Pixel selection tools, as Photoshop's
    ---------------------------------------------------
    Three groups on the bar of tools beside the page (js/toolgroups.js),
-   after Photo Select and Photo Move (js/photosel.js), each a flyout as
-   Photoshop's are:
+   after Move, each a flyout as Photoshop's are, and on the Photo tab
+   (js/toolbar.js):
 
      Marquee     Rectangular Marquee, Elliptical Marquee: drag a box or an
                  ellipse over a photo
@@ -53,12 +53,15 @@
 
     /* ---------------- the options ---------------- */
 
-    const opt = { mode: 'new', tol: 32, contig: true, brush: 24 };
+    const opt = { mode: 'new', tol: 32, contig: true, brush: 24, feather: 0, fill: '#E2483D', fillA: 100, blur: 6 };
     const ribActs = [];      /* the actions' buttons on the Photo tab (below) */
     try { Object.assign(opt, JSON.parse(localStorage.getItem(KEEP) || '{}')); } catch (e) { /* the defaults */ }
     opt.mode = 'new';
     const keepOpt = function () {
-      try { localStorage.setItem(KEEP, JSON.stringify({ tol: opt.tol, contig: opt.contig, brush: opt.brush })); } catch (e) { /* this session only */ }
+      try {
+        localStorage.setItem(KEEP, JSON.stringify({ tol: opt.tol, contig: opt.contig, brush: opt.brush, feather: opt.feather,
+          fill: opt.fill, fillA: opt.fillA, blur: opt.blur }));
+      } catch (e) { /* this session only */ }
     };
 
     /* ---------------- the photo under a point ---------------- */
@@ -113,7 +116,8 @@
 
     /* ---------------- the selection ---------------- */
 
-    /* { it, s, W, H, m: Uint8Array (1 = selected), ver } */
+    /* { it, s, W, H, m: Uint8Array (0 … 255: how much each pixel is
+       selected, soft at a feathered edge; 128 and over counts as in), ver } */
     let sel = null;
     const pics = new Map();            /* url -> { img, data } (the picture's own pixels) */
     function picture(s) {
@@ -136,29 +140,48 @@
       return { it: it, s: s, W: pic.W, H: pic.H, m: new Uint8Array(pic.W * pic.H), ver: 0, any: false };
     }
     const anyOf = function (m) { for (let i = 0; i < m.length; i++) if (m[i]) return true; return false; };
+    /* a region feathered: its edge softened over about `f` pixels, as
+       Photoshop's Feather (the region grows to hold the soft edge) */
+    function feathered(reg, f, W, H) {
+      if (!reg || !(f > 0)) return reg;
+      const pad = Math.ceil(f * 2);
+      const x0 = Math.max(0, reg.x0 - pad), y0 = Math.max(0, reg.y0 - pad);
+      const x1 = Math.min(W, reg.x0 + reg.w + pad), y1 = Math.min(H, reg.y0 + reg.h + pad);
+      const w = x1 - x0, h = y1 - y0, pl = new Float32Array(w * h);
+      for (let ry = 0; ry < reg.h; ry++) for (let rx = 0; rx < reg.w; rx++) {
+        const v = reg.d[ry * reg.w + rx];
+        if (v) pl[(ry + reg.y0 - y0) * w + rx + reg.x0 - x0] = reg.soft ? v : 255;
+      }
+      P.blurPlane(pl, w, h, Math.max(1, Math.round(f / 2)));
+      const d = new Uint8Array(w * h);
+      for (let i = 0; i < d.length; i++) d[i] = pl[i] <= 0 ? 0 : pl[i] >= 255 ? 255 : Math.round(pl[i]);
+      return { x0: x0, y0: y0, w: w, h: h, d: d, soft: true };
+    }
 
     /* a region ({ x0, y0, w, h, d: Uint8Array w*h }) put into the selection
        by `how`: 'new', 'add', 'sub' or 'int' */
     function combine(tgt, reg, how) {
       const m = tgt.m, W = tgt.W;
+      const val = function (j) { const v = reg.d[j]; return reg.soft ? v : v ? 255 : 0; };
       const inReg = function (x, y) {
         const rx = x - reg.x0, ry = y - reg.y0;
-        return rx >= 0 && ry >= 0 && rx < reg.w && ry < reg.h ? reg.d[ry * reg.w + rx] : 0;
+        return rx >= 0 && ry >= 0 && rx < reg.w && ry < reg.h ? val(ry * reg.w + rx) : 0;
       };
       if (how === 'new') m.fill(0);
       if (how === 'int') {
         for (let y = 0; y < tgt.H; y++) for (let x = 0; x < W; x++) {
           const i = y * W + x;
-          if (m[i] && !inReg(x, y)) m[i] = 0;
+          if (m[i]) m[i] = Math.min(m[i], inReg(x, y));
         }
       } else {
         for (let ry = 0; ry < reg.h; ry++) {
           const y = reg.y0 + ry;
           if (y < 0 || y >= tgt.H) continue;
           for (let rx = 0; rx < reg.w; rx++) {
-            const x = reg.x0 + rx;
-            if (x < 0 || x >= W || !reg.d[ry * reg.w + rx]) continue;
-            m[y * W + x] = how === 'sub' ? 0 : 1;
+            const x = reg.x0 + rx, v = val(ry * reg.w + rx);
+            if (x < 0 || x >= W || !v) continue;
+            const i = y * W + x;
+            m[i] = how === 'sub' ? Math.min(m[i], 255 - v) : Math.max(m[i], v);
           }
         }
       }
@@ -353,7 +376,7 @@
       c.width = t.W; c.height = t.H;
       const g = c.getContext('2d');
       const id = g.createImageData(t.W, t.H), a = id.data;
-      for (let i = 0; i < t.m.length; i++) if (t.m[i]) { a[i * 4] = a[i * 4 + 1] = a[i * 4 + 2] = 255; a[i * 4 + 3] = 255; }
+      for (let i = 0; i < t.m.length; i++) if (t.m[i]) { a[i * 4] = a[i * 4 + 1] = a[i * 4 + 2] = 255; a[i * 4 + 3] = t.m[i]; }
       g.putImageData(id, 0, 0);
       t.mc = c; t.mcVer = t.ver;
       return c;
@@ -436,7 +459,7 @@
     function shapeDone(it, s, clientPts, how) {
       return picture(s).then(function (pic) {
         const pts = clientPts.map(function (c) { return toSrc(it, s, pic.W, pic.H, ptOf(it, c[0], c[1])); });
-        const reg = polyRegion(pts, pic.W, pic.H);
+        const reg = feathered(polyRegion(pts, pic.W, pic.H), opt.feather, pic.W, pic.H);
         const tgt = how === 'new' || !sel || sel.s !== s ? selFor(it, s, pic) : sel;
         if (!reg) { if (how === 'new') dropSel(); return; }
         combine(tgt, reg, tgt === sel || how !== 'new' ? (tgt === sel ? how : 'new') : 'new');
@@ -554,6 +577,7 @@
             reg = objectRegion(pic, Math.min.apply(null, xs), Math.min.apply(null, ys), Math.max.apply(null, xs), Math.max.apply(null, ys), Math.max(20, opt.tol));
           }
           if (!reg) return;
+          reg = feathered(reg, opt.feather, pic.W, pic.H);
           const tgt = d.how === 'new' || !sel || sel.s !== s ? selFor(it, s, pic) : sel;
           combine(tgt, reg, tgt === sel && d.how !== 'new' ? d.how : 'new');
           commitSel(tgt);
@@ -571,7 +595,7 @@
           const p = toSrc(it, s, pic.W, pic.H, pt);
           const sx = Math.max(0, Math.min(pic.W - 1, Math.floor(p[0]))), sy = Math.max(0, Math.min(pic.H - 1, Math.floor(p[1])));
           const tgt = how === 'new' || !sel || sel.s !== s ? selFor(it, s, pic) : sel;
-          combine(tgt, wandRegion(pic, sx, sy, opt.tol, opt.contig), tgt === sel && how !== 'new' ? how : 'new');
+          combine(tgt, feathered(wandRegion(pic, sx, sy, opt.tol, opt.contig), opt.feather, pic.W, pic.H), tgt === sel && how !== 'new' ? how : 'new');
           commitSel(tgt);
         });
       },
@@ -643,29 +667,44 @@
       const c = document.createElement('canvas');
       c.width = t.W; c.height = t.H;
       const gg = c.getContext('2d'), id = gg.createImageData(t.W, t.H), a = id.data;
-      for (let i = 0; i < t.m.length; i++) {
-        if (!t.m[i] === !invert) continue;
-        a[i * 4 + 3] = 255;
-      }
+      for (let i = 0; i < t.m.length; i++) a[i * 4 + 3] = invert ? 255 - t.m[i] : t.m[i];
       gg.putImageData(id, 0, 0);
       return c.toDataURL('image/png');
     }
     const copyPh = function (ph) { return JSON.parse(JSON.stringify(ph || {})); };
 
-    function erase() {
-      if (!need()) return Promise.resolve(false);
+    /* an edit on the pixels selected, kept with the photo's settings (ph.ops) */
+    function pixelEdit(op, msg) {
+      if (!need()) return false;
       const s = sel.s, ph = copyPh(s.ph);
-      ph.erase = (ph.erase || []).concat([maskPng(sel)]);
+      ph.ops = (ph.ops || []).concat([Object.assign({ m: maskPng(sel) }, op)]);
       X.photo.apply(s, ph);
-      X.toast('Selected pixels deleted');
-      return Promise.resolve(true);
+      if (msg) X.toast(msg);
+      return true;
+    }
+    function erase() { return Promise.resolve(pixelEdit({ k: 'erase' }, 'Selected pixels deleted')); }
+    function fill() {
+      const a = Math.max(1, Math.min(100, opt.fillA)) / 100;
+      pixelEdit(a < 1 ? { k: 'fill', c: opt.fill, a: a } : { k: 'fill', c: opt.fill }, 'Selection filled');
+    }
+    function blurSel() { pixelEdit({ k: 'blur', r: Math.max(0.5, Math.min(250, opt.blur)) }, 'Selection blurred'); }
+    /* Feather the selection there is: its edge softened by `f` pixels */
+    function featherSel(f) {
+      if (!need() || !(f > 0)) return;
+      const t = sel, pl = new Float32Array(t.m.length);
+      for (let i = 0; i < pl.length; i++) pl[i] = t.m[i];
+      P.blurPlane(pl, t.W, t.H, Math.max(1, Math.round(f / 2)));
+      for (let i = 0; i < pl.length; i++) t.m[i] = pl[i] <= 0 ? 0 : pl[i] >= 255 ? 255 : Math.round(pl[i]);
+      t.any = anyOf(t.m); t.ver++;
+      commitSel(t);
+      X.toast('Selection feathered by ' + f + ' px');
     }
     function cropTo() {
       if (!need()) return;
       const t = sel;
       let x0 = t.W, y0 = t.H, x1 = -1, y1 = -1;
       for (let y = 0; y < t.H; y++) for (let x = 0; x < t.W; x++) {
-        if (!t.m[y * t.W + x]) continue;
+        if (t.m[y * t.W + x] < 128) continue;
         if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
       }
       if (x1 < 0) return;
@@ -727,14 +766,19 @@
         if (!piece) return;
         X.snapshot();
         const m = placePiece(it, s, piece, it.shapes.indexOf(s) + 1);
+        /* a layer of its own (js/layers.js), as Photoshop's Layer via Copy */
+        if (X.newLayer) {
+          const L = X.newLayer(cut ? 'Layer via Cut' : 'Layer via Copy');
+          if (L) m.layer = L.id;
+        }
         if (cut) {
           const ph = copyPh(s.ph);
-          ph.erase = (ph.erase || []).concat([maskPng(t)]);
+          ph.ops = (ph.ops || []).concat([{ k: 'erase', m: maskPng(t) }]);
           X.photo.apply(s, ph, { noSnap: true });
         }
         dropSel();
         X.drawShapes(it); X.drawThumb(it); X.updateMeta();
-        X.toast(cut ? 'Cut to a new photo, in place on top' : 'Copied to a new photo, in place on top');
+        X.toast(cut ? 'Layer via Cut: a new layer, the pixels taken out of the photo' : 'Layer via Copy: the pixels on a new layer, in place');
         return m;
       });
     }
@@ -765,13 +809,13 @@
       const owner = itemOf(s);
       picture(s).then(function (pic) {
         const t = selFor(owner, s, pic);
-        t.m.fill(1); t.any = true; t.ver++;
+        t.m.fill(255); t.any = true; t.ver++;
         commitSel(t);
       });
     }
     function inverse() {
       if (!sel) { selectAll(); return; }
-      for (let i = 0; i < sel.m.length; i++) sel.m[i] = sel.m[i] ? 0 : 1;
+      for (let i = 0; i < sel.m.length; i++) sel.m[i] = 255 - sel.m[i];
       sel.any = anyOf(sel.m); sel.ver++;
       commitSel(sel);
     }
@@ -789,10 +833,14 @@
     };
     const ACTS = [
       ['all', 'Select all (Ctrl+A)'], ['none', 'Deselect (Ctrl+D)'], ['inv', 'Inverse (Ctrl+Shift+I)'],
+      ['feather', 'Feather the selection: soften its edge (Shift+F6)'],
+      ['fill', 'Fill the selection with the colour (Alt+Backspace)'], ['blur', 'Blur the pixels selected'],
       ['del', 'Delete the pixels selected (Del)'], ['crop', 'Crop the photo to the selection'],
-      ['copy', 'New photo from the selection, in place (Ctrl+J)'], ['cut', 'Cut to a new photo (Ctrl+Shift+J)']
+      ['copy', 'Layer via Copy: the pixels selected on a new layer, in place (Ctrl+J)'],
+      ['cut', 'Layer via Cut: taken out onto a new layer (Ctrl+Shift+J)']
     ];
-    const ACT_LABEL = { all: 'All', none: 'Deselect', inv: 'Inverse', del: 'Delete', crop: 'Crop', copy: 'To new photo', cut: 'Cut to new photo' };
+    const ACT_LABEL = { all: 'All', none: 'Deselect', inv: 'Inverse', feather: 'Feather…', fill: 'Fill', blur: 'Blur', del: 'Delete', crop: 'Crop',
+      copy: 'Layer via Copy', cut: 'Layer via Cut' };
     bar.innerHTML =
       '<span class="pxmodes" role="group" aria-label="Selection mode">' +
         MODES.map(function (m) {
@@ -802,6 +850,12 @@
       '<label class="pxopt" id="pxTolWrap"><span class="anno-lbl">Tolerance</span><input type="number" id="pxTol" min="0" max="255" step="1" aria-label="Tolerance, 0 to 255"></label>' +
       '<label class="pxopt" id="pxContWrap"><input type="checkbox" id="pxCont"> Contiguous</label>' +
       '<label class="pxopt" id="pxBrushWrap"><span class="anno-lbl">Brush</span><input type="number" id="pxBrush" min="2" max="400" step="1" aria-label="Brush size, in screen pixels"><span class="anno-lbl">px</span></label>' +
+      '<label class="pxopt" id="pxFeatherWrap" title="New selections are feathered: their edge softened over this many of the photo\'s pixels"><span class="anno-lbl">Feather</span><input type="number" id="pxFeather" min="0" max="250" step="1" aria-label="Feather, in pixels"><span class="anno-lbl">px</span></label>' +
+      '<span class="pxrow">' +
+        '<label class="pxopt" title="The colour Fill lays on the selection"><span class="anno-lbl">Fill</span><input type="color" id="pxFillC" aria-label="Fill colour"></label>' +
+        '<label class="pxopt" title="How strongly Fill lays it on"><input type="number" id="pxFillA" min="1" max="100" step="1" aria-label="Fill opacity, per cent"><span class="anno-lbl">%</span></label>' +
+        '<label class="pxopt" title="How far Blur spreads the pixels selected, in the photo\'s own pixels"><span class="anno-lbl">Blur</span><input type="number" id="pxBlurR" min="1" max="250" step="1" aria-label="Blur radius, in pixels"><span class="anno-lbl">px</span></label>' +
+      '</span>' +
       '<span class="pxacts">' +
         ACTS.map(function (a) { return '<button type="button" class="btn ppb pxa" data-act="' + a[0] + '" title="' + a[1] + '">' + ACT_LABEL[a[0]] + '</button>'; }).join('') +
       '</span>';
@@ -816,12 +870,25 @@
     $('pxTol').addEventListener('change', function () { opt.tol = Math.max(0, Math.min(255, Math.round(+this.value || 0))); this.value = opt.tol; keepOpt(); });
     $('pxBrush').addEventListener('change', function () { opt.brush = Math.max(2, Math.min(400, Math.round(+this.value || 24))); this.value = opt.brush; keepOpt(); });
     $('pxCont').addEventListener('change', function () { opt.contig = this.checked; keepOpt(); });
-    ['pxTol', 'pxBrush'].forEach(function (id) { $(id).addEventListener('keydown', function (e) { e.stopPropagation(); if (e.key === 'Enter') this.blur(); }); });
+    $('pxFeather').addEventListener('change', function () { opt.feather = Math.max(0, Math.min(250, Math.round(+this.value || 0))); this.value = opt.feather; keepOpt(); });
+    $('pxFillC').addEventListener('input', function () { opt.fill = String(this.value).toUpperCase(); keepOpt(); });
+    $('pxFillA').addEventListener('change', function () { opt.fillA = Math.max(1, Math.min(100, Math.round(+this.value || 100))); this.value = opt.fillA; keepOpt(); });
+    $('pxBlurR').addEventListener('change', function () { opt.blur = Math.max(1, Math.min(250, Math.round(+this.value || 6))); this.value = opt.blur; keepOpt(); });
+    ['pxTol', 'pxBrush', 'pxFeather', 'pxFillA', 'pxBlurR'].forEach(function (id) { $(id).addEventListener('keydown', function (e) { e.stopPropagation(); if (e.key === 'Enter') this.blur(); }); });
 
     function run(a) {
       if (a === 'all') selectAll();
       else if (a === 'none') dropSel();
       else if (a === 'inv') inverse();
+      else if (a === 'feather') {
+        if (!need()) return;
+        X.ask('Feather the selection by how many pixels?', String(opt.feather || 5), { title: 'Feather Selection', ok: 'Feather' }).then(function (v) {
+          const f = Math.round(+v);
+          if (f > 0) featherSel(Math.min(250, f));
+        });
+      }
+      else if (a === 'fill') fill();
+      else if (a === 'blur') blurSel();
       else if (a === 'del') erase();
       else if (a === 'crop') cropTo();
       else if (a === 'copy') toNewPhoto(false);
@@ -841,6 +908,11 @@
       $('pxBrushWrap').hidden = t !== 'pxquick';
       if (document.activeElement !== $('pxTol')) $('pxTol').value = opt.tol;
       if (document.activeElement !== $('pxBrush')) $('pxBrush').value = opt.brush;
+      if (document.activeElement !== $('pxFeather')) $('pxFeather').value = opt.feather;
+      if (document.activeElement !== $('pxFillA')) $('pxFillA').value = opt.fillA;
+      if (document.activeElement !== $('pxBlurR')) $('pxBlurR').value = opt.blur;
+      $('pxFillC').value = /^#[0-9a-f]{6}$/i.test(opt.fill) ? opt.fill.toLowerCase() : '#e2483d';
+      $('pxFeatherWrap').hidden = t === 'pxquick';
       $('pxCont').checked = !!opt.contig;
       bar.querySelectorAll('[data-act]').forEach(function (b) { b.disabled = b.dataset.act !== 'all' && !sel; });
     }
@@ -871,7 +943,7 @@
     const use = function (t) { return function () { if (S.tool !== t) X.setTool(t); }; };
     const T = function (tool, name) { return { tool: tool, name: name, icon: ICON[tool], run: use(tool) }; };
     if (X.toolGroups) {
-      /* after Photo Select and Photo Move, as Photoshop's sit under Move */
+      /* after Move, as Photoshop's sit under its Move tool */
       X.toolGroups.add({ id: 'pxmarquee', name: 'Marquee tools', tools: [T('pxrect', 'Rectangular Marquee Tool'), T('pxell', 'Elliptical Marquee Tool')] }, 'pen');
       X.toolGroups.add({ id: 'pxlasso', name: 'Lasso tools', tools: [T('pxlasso', 'Lasso Tool'), T('pxpoly', 'Polygonal Lasso Tool')] }, 'pen');
       X.toolGroups.add({ id: 'pxselect', name: 'Selection tools', tools: [T('pxobj', 'Object Selection Tool'), T('pxquick', 'Quick Selection Tool'), T('pxwand', 'Magic Wand Tool')] }, 'pen');
@@ -898,10 +970,14 @@
         inv: '<rect x="3.5" y="3.5" width="17" height="17"/><rect x="8" y="8" width="8" height="8" stroke-dasharray="2.2 1.8"/>',
         del: '<rect x="4" y="4" width="16" height="16" stroke-dasharray="2.6 2"/><path d="M8 8l8 8M16 8l-8 8" opacity=".5"/>',
         crop: '<path d="M6 2v14a2 2 0 0 0 2 2h14"/><path d="M18 22V8a2 2 0 0 0-2-2H2"/>',
+        feather: '<rect x="4" y="4" width="16" height="16" rx="5" stroke-dasharray="2.6 2"/><path d="M9 15c2-4 4-6 7-7" opacity=".6"/>',
+        fill: '<path d="M5 12l7-7 7 7-7 7z"/><path d="M19 14c1.2 1.6 1.8 2.7 1.8 3.5a1.8 1.8 0 0 1-3.6 0c0-.8.6-1.9 1.8-3.5z" fill="currentColor"/>',
+        blur: '<circle cx="12" cy="12" r="7" stroke-dasharray="1.4 2.2"/><circle cx="12" cy="12" r="3.5" opacity=".6"/>',
         copy: '<rect x="3" y="3" width="11" height="11" stroke-dasharray="2.4 2"/><rect x="10" y="10" width="11" height="11" rx="1"/>',
         cut: '<rect x="3" y="3" width="11" height="11" stroke-dasharray="2.4 2"/><rect x="10" y="10" width="11" height="11" rx="1"/><path d="M5 19l4-4M5 15l4 4"/>'
       };
-      const LONG = { all: 'Select all pixels', none: 'Deselect', inv: 'Inverse', del: 'Delete pixels', crop: 'Crop to selection', copy: 'New photo from selection', cut: 'Cut to new photo' };
+      const LONG = { all: 'Select all pixels', none: 'Deselect', inv: 'Inverse', feather: 'Feather…', fill: 'Fill with colour',
+        blur: 'Blur selection', del: 'Delete pixels', crop: 'Crop to selection', copy: 'Layer via Copy', cut: 'Layer via Cut' };
       ACTS.forEach(function (a) {
         const b = document.createElement('button');
         b.type = 'button'; b.className = 'btn'; b.id = 'tPxA_' + a[0];
@@ -943,7 +1019,9 @@
         else if (k === 'c' && !e.shiftKey && sel) { e.preventDefault(); e.stopImmediatePropagation(); copy(false); return; }
         else if (k === 'x' && !e.shiftKey && sel) { e.preventDefault(); e.stopImmediatePropagation(); copy(true); return; }
         else if (k === 'v' && !e.shiftKey && clip) { e.preventDefault(); e.stopImmediatePropagation(); paste(); return; }
-      } else if (!mod && !e.altKey && (e.key === 'Delete' || e.key === 'Backspace') && sel) act = 'del';
+      } else if (!mod && e.altKey && e.key === 'Backspace' && sel) act = 'fill';
+      else if (!mod && e.shiftKey && e.key === 'F6' && sel) act = 'feather';
+      else if (!mod && !e.altKey && (e.key === 'Delete' || e.key === 'Backspace') && sel) act = 'del';
       else if (e.key === 'Escape' && sel) act = 'none';
       if (!act) return;
       e.preventDefault(); e.stopImmediatePropagation();
@@ -951,10 +1029,17 @@
     }, true);
 
     /* a photo gone (deleted, undone): its selection with it */
-    X.on('meta', function () { if (sel && !itemOf(sel.s)) dropSel(); });
+    X.on('meta', function () {
+      if (!sel || itemOf(sel.s)) return;
+      /* undone or redone: the photo is a copy now; the selection goes with it
+         while it is the same picture */
+      const it = sel.it, twin = it && it.shapes.filter(function (m) { return isPhoto(m) && m.id === sel.s.id && m.url === sel.s.url; })[0];
+      if (twin) { sel.s = twin; ants.key = ''; X.drawShapes(it); paintBar(); } else dropSel();
+    });
 
     X.pxSel = {
-      get: function () { return sel ? { W: sel.W, H: sel.H, count: sel.m.reduce(function (n, v) { return n + v; }, 0) } : null; },
+      get: function () { return sel ? { W: sel.W, H: sel.H, count: sel.m.reduce(function (n, v) { return n + (v >= 128 ? 1 : 0); }, 0),
+        soft: sel.m.some(function (v) { return v > 0 && v < 255; }) } : null; },
       run: run, copy: copy, paste: paste, opt: opt, toSrc: toSrc
     };
     paintBar();

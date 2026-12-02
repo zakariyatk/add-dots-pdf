@@ -215,6 +215,22 @@
       return list.length ? { it: it, list: list } : null;
     }
 
+    /* a new layer, on top, for a module that makes marks of its own into
+       one (js/pxsel.js: Layer via Copy); the caller takes the undo step */
+    X.newLayer = function (name) {
+      ensureLayers();
+      layerSeq++;
+      const L = {
+        id: 'L' + Date.now().toString(36) + layerSeq,
+        name: name || 'Layer ' + (S.layers.length + 1),
+        hidden: false, locked: false, opacity: 1,
+        color: STRIPES[S.layers.length % STRIPES.length]
+      };
+      S.layers.push(L);
+      render();
+      return L;
+    };
+
     $('layAdd').addEventListener('click', function () {
       ensureLayers();
       layerSeq++;

@@ -111,7 +111,7 @@
       ['grpTools', 'Mark up'], ['grpEditObj', 'Edit objects'],
       ['btnWatermark', 'Document'], ['btnRedact', 'Protect'], ['btnPrint', 'Export'], ['btnCompress', 'Optimize'],
       ['grpDraw', 'Draw and measure'],
-      ['grpPhotoAdd', 'Add photo'], ['grpPhotoSel', 'Select photos'], ['grpPhotoActs', 'Selected photos'],
+      ['grpPhotoAdd', 'Add photo'], ['grpPhotoActs', 'Selected photos'],
       ['grpPixSel', 'Select pixels'], ['grpPixActs', 'Selected pixels'],
       ['grpPoint', 'Point editing'],
       ['grpConvert', 'PDF to'],

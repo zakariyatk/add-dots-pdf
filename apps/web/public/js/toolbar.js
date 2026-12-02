@@ -102,7 +102,8 @@
 
     /* the Photo tab and its panel, right after Draw (before Tools): every
        tool for photos and their pixels, filled by js/photosel.js and
-       js/pxsel.js; Properties shows a photo's own editing (js/photo.js) */
+       js/pxsel.js (a photo itself is picked and moved with Select and
+       Move); Properties shows a photo's own editing (js/photo.js) */
     const photoTab = document.createElement('button');
     photoTab.className = 'tab'; photoTab.id = 'ribPhoto'; photoTab.type = 'button';
     photoTab.setAttribute('role', 'tab');
@@ -116,7 +117,7 @@
     photoPanel.setAttribute('role', 'tabpanel');
     photoPanel.setAttribute('aria-labelledby', 'ribPhoto');
     panel.insertAdjacentElement('afterend', photoPanel);
-    [['grpPhotoAdd', 'Add photo'], ['grpPhotoSel', 'Select photos'], ['grpPhotoActs', 'Selected photos'],
+    [['grpPhotoAdd', 'Add photo'], ['grpPhotoActs', 'Selected photos'],
       ['grpPixSel', 'Select pixels'], ['grpPixActs', 'Selected pixels']].forEach(function (g) {
       const d = document.createElement('div');
       d.className = 'grp'; d.id = g[0];
@@ -166,8 +167,7 @@
       /* the Rotate, Gradient and Shape Builder tools (js/rotate.js, js/gradient.js,
          js/shapebuilder.js) are Select underneath too: none lit then */
       const sel = X.S.tool === 'select' && !document.body.classList.contains('rotate-mode') &&
-        !document.body.classList.contains('gradient-mode') && !document.body.classList.contains('shapebuilder-mode') &&
-        !document.body.classList.contains('photo-mode'),
+        !document.body.classList.contains('gradient-mode') && !document.body.classList.contains('shapebuilder-mode'),
         mv = document.body.classList.contains('move-mode');
       document.querySelectorAll('#tSelect, [data-tool-btn="select"]').forEach(function (el) {
         const isMove = el.dataset.move === '1';

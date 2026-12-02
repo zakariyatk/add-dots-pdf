@@ -3118,9 +3118,9 @@ try {
     await page.click('#qtSelect');
     const down = await state();
     check(
-      'tabs All tools, View, Edit, Draw, Tools, Convert, Sign; Edit shows the Page, Insert, Edit and Document tools together',
+      'tabs All tools, View, Edit, Draw, Photo, Tools, Convert, Sign; Edit shows the Page, Insert, Edit and Document tools together',
       JSON.stringify(first.tabs) ===
-        JSON.stringify(['All tools', 'View', 'Edit', 'Draw', 'Tools', 'Convert', 'Sign']) &&
+        JSON.stringify(['All tools', 'View', 'Edit', 'Draw', 'Photo', 'Tools', 'Convert', 'Sign']) &&
         first.lit === 'ribView' &&
         JSON.stringify(edit.panels) === JSON.stringify(['panDoc', 'panEdit', 'panInsert', 'panPage']),
       { first, edit },
@@ -4635,143 +4635,6 @@ try {
     await ctx.close();
   }
 
-  /* ---- Photo Select and Photo Move (js/photosel.js): Select underneath,
-     picking only photos; Deselect, Invert and Select All are undo steps ---- */
-  {
-    const { ctx, page, errors } = await fresh(browser);
-    await open(page, COLUMNS);
-    await page.evaluate(() => {
-      const mk = (col) => {
-        const c = document.createElement('canvas');
-        c.width = 60;
-        c.height = 40;
-        const g = c.getContext('2d');
-        g.fillStyle = col;
-        g.fillRect(0, 0, 60, 60);
-        return c.toDataURL('image/png');
-      };
-      const it = window.ADDPDF.S.items[0];
-      it.shapes.push({
-        t: 'image',
-        id: 'pa',
-        url: mk('#e2483d'),
-        a: [60, 600],
-        b: [180, 680],
-        c: '#000',
-        w: 0,
-      });
-      it.shapes.push({
-        t: 'image',
-        id: 'pb',
-        url: mk('#2f9e44'),
-        a: [250, 600],
-        b: [370, 680],
-        c: '#000',
-        w: 0,
-      });
-      it.shapes.push({
-        t: 'image',
-        id: 'pc',
-        url: mk('#3a7bd5'),
-        a: [60, 400],
-        b: [180, 480],
-        c: '#000',
-        w: 0,
-      });
-      it.shapes.push({ t: 'rect', id: 'r1', a: [250, 400], b: [370, 480], c: '#000', w: 2, fill: '#ffeeaa' });
-      window.ADDPDF.goTo(1);
-      window.ADDPDF.drawShapes(it);
-    });
-    const ps = () =>
-      page.evaluate(() => {
-        const A = window.ADDPDF,
-          it = A.S.items[0];
-        return {
-          mode: A.photoSel && A.photoSel.mode(),
-          sel: A.S.sel
-            ? A.selList()
-                .map((i) => it.shapes[i].id)
-                .sort()
-                .join(',')
-            : '',
-          n: it.shapes.length,
-        };
-      });
-    const at = (id) =>
-      page.evaluate((id) => {
-        const A = window.ADDPDF,
-          it = A.S.items[0];
-        const el = A.markKids(it.anno)[it.shapes.findIndex((s) => s.id === id)];
-        const r = el.getBoundingClientRect();
-        return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
-      }, id);
-    await page.click('#qtPhotoSel');
-    let p = await at('r1');
-    await page.mouse.click(p.x, p.y);
-    const onShape = await ps();
-    p = await at('pb');
-    await page.mouse.click(p.x, p.y);
-    p = await at('pa');
-    await page.keyboard.down('Shift');
-    await page.mouse.click(p.x, p.y);
-    await page.keyboard.up('Shift');
-    const two = await ps();
-    await page.keyboard.press('Control+a');
-    const all = await ps();
-    check(
-      'Photo Select: only photos are picked; Shift+click adds one; Ctrl+A picks every photo, not the shapes',
-      onShape.mode === 'select' && onShape.sel === '' && two.sel === 'pa,pb' && all.sel === 'pa,pb,pc',
-      { onShape, two, all },
-    );
-    await page.keyboard.press('Control+d');
-    p = await at('pa');
-    await page.mouse.click(p.x, p.y);
-    await page.click('#qtPh_invert');
-    const inv = await ps();
-    await page.keyboard.press('Control+z');
-    await page.waitForTimeout(400);
-    const un = await ps();
-    await page.keyboard.press('Control+d');
-    const none = await ps();
-    await page.keyboard.press('Control+z');
-    await page.waitForTimeout(400);
-    const back = await ps();
-    check(
-      'Photo Select: Invert, Undo, Ctrl+D (Deselect, not Duplicate) and Undo again',
-      inv.sel === 'pb,pc' && un.sel === 'pa' && none.sel === '' && none.n === 4 && back.sel === 'pa',
-      { inv, un, none, back },
-    );
-    /* Photo Move: a drag anywhere moves what is picked; Undo puts it back */
-    const boxA = () =>
-      page.evaluate(() => window.ADDPDF.S.items[0].shapes.find((s) => s.id === 'pa').a.map(Math.round));
-    const a0 = await boxA();
-    await page.click('#qtPhotoMove');
-    p = await at('pc');
-    await page.mouse.move(p.x + 300, p.y + 60);
-    await page.mouse.down();
-    await page.mouse.move(p.x + 360, p.y + 60, { steps: 6 });
-    await page.mouse.up();
-    await page.waitForTimeout(300);
-    const a1 = await boxA();
-    const mv = await ps();
-    await page.keyboard.press('Control+z');
-    await page.waitForTimeout(400);
-    const a2 = await boxA();
-    check(
-      'Photo Move: a drag on empty page moves the photo picked, still picked; Undo puts it back',
-      mv.mode === 'move' && mv.sel === 'pa' && a1[0] > a0[0] + 20 && a2.join() === a0.join(),
-      { a0, a1, a2, mv },
-    );
-    /* another tool puts it down: Select picks shapes again */
-    await page.click('#qtSelect');
-    p = await at('r1');
-    await page.mouse.click(p.x, p.y);
-    const after = await ps();
-    check('Photo Select down: Select picks shapes as before', !after.mode && after.sel === 'r1', after);
-    check('no errors on the page', errors.length === 0, errors);
-    await ctx.close();
-  }
-
   /* ---- pixel selection (js/pxsel.js): Marquee, Lasso and Selection
      flyouts; the Magic Wand and Rectangular Marquee select a photo's
      pixels; Delete takes them away (a setting, undone), Ctrl+J makes a new
@@ -4816,7 +4679,7 @@ try {
     const groups = await page.evaluate(() =>
       ['pxmarquee', 'pxlasso', 'pxselect'].every((g) => !!document.getElementById('qg-' + g)),
     );
-    /* the Photo tab, after Draw: its panel holds them all; it opens with Photo Select in hand */
+    /* the Photo tab, after Draw: its panel holds them all */
     await page.click('#ribPhoto');
     await page.waitForTimeout(300);
     const tab = await page.evaluate(() => ({
@@ -4827,15 +4690,13 @@ try {
       heads: [...document.querySelectorAll('#panPhoto .grp')].map((g) => g.dataset.head),
       tools: document.querySelectorAll('#grpPixSel .btn').length,
       shown: !document.getElementById('panPhoto').hidden,
-      mode: window.ADDPDF.photoSel.mode(),
     }));
     check(
-      'the Photo tab sits after Draw; its panel lists photo and pixel tools; it opens with Photo Select in hand',
+      'the Photo tab sits after Draw; its panel lists the photo actions and the pixel tools',
       tab.order.indexOf('Photo') === tab.order.indexOf('Draw') + 1 &&
-        tab.heads.join() === 'Add photo,Select photos,Selected photos,Select pixels,Selected pixels' &&
+        tab.heads.join() === 'Add photo,Selected photos,Select pixels,Selected pixels' &&
         tab.tools === 7 &&
-        tab.shown &&
-        tab.mode === 'select',
+        tab.shown,
       tab,
     );
     await page.click('#tPx_pxwand');
@@ -4848,7 +4709,7 @@ try {
     await settle();
     const gone = await page.evaluate(() => {
       const s = window.ADDPDF.S.items[0].shapes.find((m) => m.id === 'px1');
-      return !!(s.ph && s.ph.erase && s.ph.erase.length === 1 && s.rend);
+      return !!(s.ph && s.ph.ops && s.ph.ops.length === 1 && s.ph.ops[0].k === 'erase' && s.rend);
     });
     await page.keyboard.press('Control+z');
     await page.waitForTimeout(500);

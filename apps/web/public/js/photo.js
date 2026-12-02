@@ -115,6 +115,22 @@
       const er = ph.erase.filter(function (u) { return typeof u === 'string' && /^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(u); }).slice(0, 40);
       if (er.length) o.erase = er;
     }
+    /* edits on the pixels of a selection (js/pxsel.js), in order: each with
+       its mask (a PNG as big as the picture, opaque where it applies, soft
+       at a feathered edge) — fill with a colour, erase, or blur */
+    if (Array.isArray(ph.ops)) {
+      const ops = ph.ops.map(function (q) {
+        if (!q || typeof q.m !== 'string' || !/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(q.m)) return null;
+        if (q.k === 'erase') return { k: 'erase', m: q.m };
+        if (q.k === 'fill' && typeof q.c === 'string' && /^#[0-9a-f]{6}$/i.test(q.c)) {
+          const a = num(q.a, 0.01, 1, 1);
+          return a < 1 ? { k: 'fill', m: q.m, c: q.c.toUpperCase(), a: Math.round(a * 100) / 100 } : { k: 'fill', m: q.m, c: q.c.toUpperCase() };
+        }
+        if (q.k === 'blur') return { k: 'blur', m: q.m, r: Math.round(num(q.r, 0.5, 250, 4) * 10) / 10 };
+        return null;
+      }).filter(Boolean).slice(0, 60);
+      if (ops.length) o.ops = ops;
+    }
     if (ph.mask === 'round' || ph.mask === 'ellipse') {
       o.mask = ph.mask;
       if (ph.mask === 'round') o.mr = Math.round(num(ph.mr, 1, 50, 12));
@@ -145,7 +161,12 @@
 
   /* the picture and the masks of its deleted pixels, loaded */
   function loadAll(url, ph) {
-    return Promise.all([loadImage(url)].concat(((ph && ph.erase) || []).map(loadImage)));
+    const er = (ph && ph.erase) || [], ops = (ph && ph.ops) || [];
+    return Promise.all([loadImage(url)].concat(er.map(loadImage), ops.map(function (q) { return loadImage(q.m); })))
+      .then(function (got) {
+        return { img: got[0], ld: { erase: got.slice(1, 1 + er.length),
+          ops: ops.map(function (q, i) { return Object.assign({}, q, { mi: got[1 + er.length + i] }); }) } };
+      });
   }
 
   /* the picture's size after the crop and the turn, before any resampling */
@@ -372,20 +393,52 @@
     return cv;
   }
 
+  /* one edit of ph.ops on the picture (a canvas W × H), through its mask
+     (q.mi, loaded): a colour laid on, pixels taken away, or blurred */
+  function pixelOp(src, q, W, H) {
+    const sc = src.getContext('2d');
+    if (!q.mi) return;
+    if (q.k === 'erase') {
+      sc.globalCompositeOperation = 'destination-out';
+      sc.drawImage(q.mi, 0, 0, W, H);
+      sc.globalCompositeOperation = 'source-over';
+      return;
+    }
+    const tmp = canvas(W, H), tc = tmp.getContext('2d');
+    if (q.k === 'fill') {
+      tc.fillStyle = q.c;
+      tc.fillRect(0, 0, W, H);
+    } else if (q.k === 'blur') {
+      tc.filter = 'blur(' + q.r + 'px)';
+      tc.drawImage(src, 0, 0);
+      tc.filter = 'none';
+    } else return;
+    tc.globalCompositeOperation = 'destination-in';
+    tc.drawImage(q.mi, 0, 0, W, H);
+    sc.globalAlpha = q.k === 'fill' && q.a != null ? q.a : 1;
+    sc.drawImage(tmp, 0, 0);
+    sc.globalAlpha = 1;
+  }
+
   /**
    * The picture as edited: a canvas. `max` caps its long side (the live
    * copy); without it the picture keeps its own resolution (or `rs`).
-   * `erase`: the masks of ph.erase, loaded, in their order.
+   * `ld`: the masks of ph.erase and ph.ops, loaded ({ erase, ops }).
    */
-  function render(img, ph, max, erase) {
+  function render(img, ph, max, ld) {
     ph = ph || {};
-    /* pixels deleted first, on the picture placed: the masks are as big as it */
-    if (erase && erase.length) {
+    /* back then: render(img, ph, max, [erase masks]) */
+    if (Array.isArray(ld)) ld = { erase: ld, ops: [] };
+    const erase = (ld && ld.erase) || [], ops = (ld && ld.ops) || [];
+    /* the edits on the pixels first, on the picture placed: the masks are as big as it */
+    if (erase.length || ops.length) {
       const W = img.naturalWidth || img.width, H = img.naturalHeight || img.height;
       const src = canvas(W, H), sc = src.getContext('2d');
       sc.drawImage(img, 0, 0);
       sc.globalCompositeOperation = 'destination-out';
       erase.forEach(function (m) { sc.drawImage(m, 0, 0, W, H); });
+      sc.globalCompositeOperation = 'source-over';
+      ops.forEach(function (q) { pixelOp(src, q, W, H); });
       img = src;
     }
     const cv = geomCanvas(img, ph, max);
@@ -441,15 +494,20 @@
 
   /* ---------------- the worker ---------------- */
 
-  const alphaOf = function (ph, url) { return !!(ph && (ph.mask || ph.rmbg || ph.erase)) || !/^data:image\/jpe?g/i.test(url); };
+  const alphaOf = function (ph, url) {
+    return !!(ph && (ph.mask || ph.rmbg || ph.erase || (ph.ops && ph.ops.some(function (q) { return q.k === 'erase'; })))) ||
+      !/^data:image\/jpe?g/i.test(url);
+  };
   if (IN_WORKER) {
     /* { id, url, ph } in, { id, url } (the copy, as picture data) out */
     self.onmessage = function (e) {
       const m = e.data || {};
       const bitmap = function (u) { return fetch(u).then(function (r) { return r.blob(); }).then(function (b) { return createImageBitmap(b); }); };
-      Promise.all([bitmap(m.url)].concat(((m.ph && m.ph.erase) || []).map(bitmap)))
+      const ph0 = m.ph || {}, er = ph0.erase || [], ops = ph0.ops || [];
+      Promise.all([bitmap(m.url)].concat(er.map(bitmap), ops.map(function (q) { return bitmap(q.m); })))
         .then(function (bmps) {
-          const cv = render(bmps[0], m.ph, 0, bmps.slice(1));
+          const ld = { erase: bmps.slice(1, 1 + er.length), ops: ops.map(function (q, i) { return Object.assign({}, q, { mi: bmps[1 + er.length + i] }); }) };
+          const cv = render(bmps[0], m.ph, 0, ld);
           bmps.forEach(function (b) { b.close(); });
           const png = alphaOf(m.ph, m.url);
           return cv.convertToBlob(png ? { type: 'image/png' } : { type: 'image/jpeg', quality: 0.95 });
@@ -486,7 +544,7 @@
       } catch (e) { workerOk = false; worker = null; }
     }
     const here = function () {
-      return loadAll(url, ph).then(function (got) { return encode(render(got[0], ph, 0, got.slice(1)), ph, url); });
+      return loadAll(url, ph).then(function (got) { return encode(render(got.img, ph, 0, got.ld), ph, url); });
     };
     if (!worker) return here();
     return new Promise(function (res, rej) {
@@ -563,8 +621,8 @@
       const ph = s.ph;
       loadAll(s.url, ph).then(function (got) {
         if (s.ph !== ph) { preview(s); return; }
-        const cv = render(got[0], ph, PREVIEW, got.slice(1));
-        live.set(s, ph && (ph.mask || ph.rmbg || ph.erase) ? cv.toDataURL('image/png') : cv.toDataURL('image/jpeg', 0.85));
+        const cv = render(got.img, ph, PREVIEW, got.ld);
+        live.set(s, alphaOf(ph, s.url) ? cv.toDataURL('image/png') : cv.toDataURL('image/jpeg', 0.85));
         const it = itemOf(s);
         if (it) X.drawShapes(it);
       }).catch(function () {});
@@ -667,7 +725,7 @@
   }
 
   /* for the tests, and anything else that wants the same pictures */
-  window.ADDPHOTO = { render: render, geomCanvas: geomCanvas, loadImage: loadImage, loadAll: loadAll, clean: clean, keyOf: keyOf, geomSize: geomSize, PRESETS: PRESETS, href: href, ensure: ensure };
+  window.ADDPHOTO = { blurPlane: blurPlane, render: render, geomCanvas: geomCanvas, loadImage: loadImage, loadAll: loadAll, clean: clean, keyOf: keyOf, geomSize: geomSize, PRESETS: PRESETS, href: href, ensure: ensure };
 
   /* ================= the Photo section ================= */
 
