@@ -160,6 +160,7 @@
       b.dataset.toolBtn = t.tool;        /* core lights it with the tool (setTool) */
       b.innerHTML = iconOf(t) + (g.tools.length > 1 ? '<i class="tgtri" aria-hidden="true"></i>' : '');
       b.title = label(t);
+      b.dataset.label = t.name;          /* the tool's name where the app shows it (Properties) */
       b.setAttribute('aria-label', g.tools.length > 1 ? t.name + ', ' + g.def.name + ': press and hold, or press Down, for more' : t.name);
       b.classList.toggle('on', S.tool === t.tool);
     }

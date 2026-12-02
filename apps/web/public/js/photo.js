@@ -109,6 +109,12 @@
     if (ph.fv) o.fv = true;
     if (ph.rs != null && +ph.rs > 0) o.rs = Math.round(num(ph.rs, 16, MAX_SIDE, MAX_SIDE));
     if (ph.rmbg != null && +ph.rmbg > 0) o.rmbg = Math.round(num(ph.rmbg, 1, 100, 25));
+    /* pixels deleted (js/pxsel.js): masks over the picture placed, each a
+       PNG as big as it, opaque where its pixels are taken away */
+    if (Array.isArray(ph.erase)) {
+      const er = ph.erase.filter(function (u) { return typeof u === 'string' && /^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(u); }).slice(0, 40);
+      if (er.length) o.erase = er;
+    }
     if (ph.mask === 'round' || ph.mask === 'ellipse') {
       o.mask = ph.mask;
       if (ph.mask === 'round') o.mr = Math.round(num(ph.mr, 1, 50, 12));
@@ -135,6 +141,11 @@
       if (loaded.size > 12) loaded.delete(loaded.keys().next().value);
     }
     return p;
+  }
+
+  /* the picture and the masks of its deleted pixels, loaded */
+  function loadAll(url, ph) {
+    return Promise.all([loadImage(url)].concat(((ph && ph.erase) || []).map(loadImage)));
   }
 
   /* the picture's size after the crop and the turn, before any resampling */
@@ -328,7 +339,12 @@
    * The picture as edited: a canvas. `max` caps its long side (the live
    * copy); without it the picture keeps its own resolution (or `rs`).
    */
-  function render(img, ph, max) {
+  /**
+   * The crop, turn and flip alone, of a picture (or of anything as big as
+   * it: a selection's mask, js/pxsel.js), at the size render() makes it.
+   * `size`, when given, is the [w, h] wanted instead.
+   */
+  function geomCanvas(img, ph, max, size) {
     ph = ph || {};
     const W = img.naturalWidth || img.width, H = img.naturalHeight || img.height;
     const c = ph.crop || { x: 0, y: 0, w: 1, h: 1 };
@@ -340,7 +356,7 @@
     if (ph.rs && ph.rs < long) k = ph.rs / long;
     if (max && long * k > max) k = max / long;
     if (long * k > MAX_SIDE) k = MAX_SIDE / long;
-    const ow = Math.max(1, Math.round(g[0] * k)), oh = Math.max(1, Math.round(g[1] * k));
+    const ow = size ? size[0] : Math.max(1, Math.round(g[0] * k)), oh = size ? size[1] : Math.max(1, Math.round(g[1] * k));
     const cv = canvas(ow, oh);
     const ctx = cv.getContext('2d', { willReadFrequently: true });
     ctx.imageSmoothingEnabled = true;
@@ -353,6 +369,28 @@
     const dw = turned ? oh : ow, dh = turned ? ow : oh;
     ctx.drawImage(img, sx, sy, sw, sh, -dw / 2, -dh / 2, dw, dh);
     ctx.restore();
+    return cv;
+  }
+
+  /**
+   * The picture as edited: a canvas. `max` caps its long side (the live
+   * copy); without it the picture keeps its own resolution (or `rs`).
+   * `erase`: the masks of ph.erase, loaded, in their order.
+   */
+  function render(img, ph, max, erase) {
+    ph = ph || {};
+    /* pixels deleted first, on the picture placed: the masks are as big as it */
+    if (erase && erase.length) {
+      const W = img.naturalWidth || img.width, H = img.naturalHeight || img.height;
+      const src = canvas(W, H), sc = src.getContext('2d');
+      sc.drawImage(img, 0, 0);
+      sc.globalCompositeOperation = 'destination-out';
+      erase.forEach(function (m) { sc.drawImage(m, 0, 0, W, H); });
+      img = src;
+    }
+    const cv = geomCanvas(img, ph, max);
+    const ctx = cv.getContext('2d', { willReadFrequently: true });
+    const ow = cv.width, oh = cv.height;
 
     const adj = ph.adj || {};
     const tone = Object.keys(adj).some(function (x) { return x !== 'sharp' && x !== 'blur'; }) || ph.filter;
@@ -403,16 +441,16 @@
 
   /* ---------------- the worker ---------------- */
 
-  const alphaOf = function (ph, url) { return !!(ph && (ph.mask || ph.rmbg)) || !/^data:image\/jpe?g/i.test(url); };
+  const alphaOf = function (ph, url) { return !!(ph && (ph.mask || ph.rmbg || ph.erase)) || !/^data:image\/jpe?g/i.test(url); };
   if (IN_WORKER) {
     /* { id, url, ph } in, { id, url } (the copy, as picture data) out */
     self.onmessage = function (e) {
       const m = e.data || {};
-      fetch(m.url).then(function (r) { return r.blob(); })
-        .then(function (b) { return createImageBitmap(b); })
-        .then(function (bmp) {
-          const cv = render(bmp, m.ph);
-          bmp.close();
+      const bitmap = function (u) { return fetch(u).then(function (r) { return r.blob(); }).then(function (b) { return createImageBitmap(b); }); };
+      Promise.all([bitmap(m.url)].concat(((m.ph && m.ph.erase) || []).map(bitmap)))
+        .then(function (bmps) {
+          const cv = render(bmps[0], m.ph, 0, bmps.slice(1));
+          bmps.forEach(function (b) { b.close(); });
           const png = alphaOf(m.ph, m.url);
           return cv.convertToBlob(png ? { type: 'image/png' } : { type: 'image/jpeg', quality: 0.95 });
         })
@@ -448,7 +486,7 @@
       } catch (e) { workerOk = false; worker = null; }
     }
     const here = function () {
-      return loadImage(url).then(function (img) { return encode(render(img, ph), ph, url); });
+      return loadAll(url, ph).then(function (got) { return encode(render(got[0], ph, 0, got.slice(1)), ph, url); });
     };
     if (!worker) return here();
     return new Promise(function (res, rej) {
@@ -523,10 +561,10 @@
     frame = requestAnimationFrame(function () {
       frame = 0;
       const ph = s.ph;
-      loadImage(s.url).then(function (img) {
+      loadAll(s.url, ph).then(function (got) {
         if (s.ph !== ph) { preview(s); return; }
-        const cv = render(img, ph, PREVIEW);
-        live.set(s, ph && (ph.mask || ph.rmbg) ? cv.toDataURL('image/png') : cv.toDataURL('image/jpeg', 0.85));
+        const cv = render(got[0], ph, PREVIEW, got.slice(1));
+        live.set(s, ph && (ph.mask || ph.rmbg || ph.erase) ? cv.toDataURL('image/png') : cv.toDataURL('image/jpeg', 0.85));
         const it = itemOf(s);
         if (it) X.drawShapes(it);
       }).catch(function () {});
@@ -629,7 +667,7 @@
   }
 
   /* for the tests, and anything else that wants the same pictures */
-  window.ADDPHOTO = { render: render, clean: clean, keyOf: keyOf, geomSize: geomSize, PRESETS: PRESETS, href: href, ensure: ensure };
+  window.ADDPHOTO = { render: render, geomCanvas: geomCanvas, loadImage: loadImage, loadAll: loadAll, clean: clean, keyOf: keyOf, geomSize: geomSize, PRESETS: PRESETS, href: href, ensure: ensure };
 
   /* ================= the Photo section ================= */
 
@@ -637,7 +675,7 @@
     const S = X.S, $ = X.$;
     const pop = $('markPop');
     if (!pop) return;
-    X.photo = { href: href, ensure: ensure, clean: clean, apply: apply, sel: sel };
+    X.photo = { href: href, ensure: ensure, clean: clean, apply: apply, sel: sel, knowSize: knowSize };
     /* the crop is Photo's now: the Image section's own button goes */
     const imgSec = X.markPop && X.markPop.image && X.markPop.image.el;
     const oldCrop = (imgSec && imgSec.querySelector('#mpCropImg')) || $('mpCropImg');

@@ -175,6 +175,20 @@
       /* its opacity, as the saved PDF has it */
       if (s.o != null && s.o < 1) im.style.opacity = String(s.o);
       g.appendChild(im);
+      /* its pixels selected (js/pxsel.js): marching ants over it, in its box */
+      const ants = X.pxAnts ? X.pxAnts(s, box) : null;
+      if (ants) {
+        const a = document.createElementNS(SVGNS, 'image');
+        a.setAttribute('class', 'pxants');
+        a.setAttribute('x', box.x); a.setAttribute('y', box.y);
+        a.setAttribute('width', box.w); a.setAttribute('height', box.h);
+        a.setAttribute('preserveAspectRatio', 'none');
+        a.setAttributeNS('http://www.w3.org/1999/xlink', 'href', ants);
+        a.setAttribute('href', ants);
+        a.style.pointerEvents = 'none';
+        a.style.imageRendering = 'pixelated';
+        g.appendChild(a);
+      }
       if (s.w) g.appendChild(boxBorderEl(box, s));
       moveAndClick(g, it, idx, null);
       return g;

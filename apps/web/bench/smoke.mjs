@@ -4771,6 +4771,99 @@ try {
     check('no errors on the page', errors.length === 0, errors);
     await ctx.close();
   }
+
+  /* ---- pixel selection (js/pxsel.js): Marquee, Lasso and Selection
+     flyouts; the Magic Wand and Rectangular Marquee select a photo's
+     pixels; Delete takes them away (a setting, undone), Ctrl+J makes a new
+     photo of them in place ---- */
+  {
+    const { ctx, page, errors } = await fresh(browser);
+    await open(page, COLUMNS);
+    await page.evaluate(() => {
+      const c = document.createElement('canvas');
+      c.width = 400;
+      c.height = 300;
+      const g = c.getContext('2d');
+      g.fillStyle = '#ffffff';
+      g.fillRect(0, 0, 400, 300);
+      g.fillStyle = '#e2483d';
+      g.beginPath();
+      g.arc(200, 150, 70, 0, 7);
+      g.fill();
+      const it = window.ADDPDF.S.items[0];
+      it.shapes.push({
+        t: 'image',
+        id: 'px1',
+        url: c.toDataURL('image/png'),
+        a: [100, 400],
+        b: [400, 625],
+        c: '#000',
+        w: 0,
+      });
+      window.ADDPDF.goTo(1);
+      window.ADDPDF.drawShapes(it);
+    });
+    const spot = (fx, fy) =>
+      page.evaluate(
+        ([fx, fy]) => {
+          const r = window.ADDPDF.S.items[0].anno.querySelector('.ins-mk image').getBoundingClientRect();
+          return [r.left + fx * r.width, r.top + fy * r.height];
+        },
+        [fx, fy],
+      );
+    const info = () => page.evaluate(() => window.ADDPDF.pxSel && window.ADDPDF.pxSel.get());
+    const settle = () => page.evaluate(() => Promise.all(window.ADDPDF.beforeSave.map((f) => f())));
+    const groups = await page.evaluate(() =>
+      ['pxmarquee', 'pxlasso', 'pxselect'].every((g) => !!document.getElementById('qg-' + g)),
+    );
+    await page.evaluate(() => window.ADDPDF.setTool('pxwand'));
+    let p = await spot(0.5, 0.5);
+    await page.mouse.click(p[0], p[1]);
+    await page.waitForTimeout(500);
+    const wand = await info();
+    const ants = await page.evaluate(() => document.querySelectorAll('image.pxants').length);
+    await page.keyboard.press('Delete');
+    await settle();
+    const gone = await page.evaluate(() => {
+      const s = window.ADDPDF.S.items[0].shapes.find((m) => m.id === 'px1');
+      return !!(s.ph && s.ph.erase && s.ph.erase.length === 1 && s.rend);
+    });
+    await page.keyboard.press('Control+z');
+    await page.waitForTimeout(500);
+    const back = await page.evaluate(() => !window.ADDPDF.S.items[0].shapes.find((m) => m.id === 'px1').ph);
+    check(
+      'pixel selection: Marquee, Lasso and Selection flyouts; the Magic Wand takes the disc, in marching ants; Delete takes it away; Undo brings it back',
+      groups && wand && wand.count > 14500 && wand.count < 16300 && ants === 1 && gone && back,
+      { groups, wand, ants, gone, back },
+    );
+    /* the Rectangular Marquee, then Ctrl+J: a new photo of those pixels in place */
+    await page.evaluate(() => window.ADDPDF.setTool('pxrect'));
+    const a = await spot(0, 0),
+      b = await spot(0.5, 1);
+    await page.mouse.move(a[0], a[1]);
+    await page.mouse.down();
+    await page.mouse.move(b[0], b[1], { steps: 6 });
+    await page.mouse.up();
+    await page.waitForTimeout(400);
+    const half = await info();
+    await page.keyboard.press('Control+j');
+    await page.waitForTimeout(800);
+    const made = await page.evaluate(() => {
+      const sh = window.ADDPDF.S.items[0].shapes.filter((m) => m.t === 'image');
+      return sh.length === 2 ? { iw: sh[1].iw, w: sh[1].b[0] - sh[1].a[0], x: sh[1].a[0] } : null;
+    });
+    check(
+      'pixel selection: the Rectangular Marquee takes the left half; Ctrl+J makes a new photo of it in place',
+      !!half &&
+        Math.abs(half.count - 60000) < 1500 &&
+        !!made &&
+        Math.abs(made.w - 150) < 2 &&
+        Math.abs(made.x - 100) < 1.5,
+      { half, made },
+    );
+    check('no errors on the page', errors.length === 0, errors);
+    await ctx.close();
+  }
 } finally {
   await browser.close();
   server.kill();
