@@ -3495,6 +3495,47 @@ try {
         !(await page.evaluate(() => document.getElementById('docTabs').hidden)),
       { tabs, inTab },
     );
+    /* side by side (View > Windows): the pane clicked is the active tab, so
+       Print and the rest of the top bar act on the document being worked on */
+    {
+      const activeId = () => page.evaluate(() => (window.ADDPDF.tabs.list().find((t) => t.active) || {}).id);
+      const mid = (sel) =>
+        page.evaluate((sel) => {
+          const r = (
+            sel ? document.querySelector('.app') : window.ADDPDF.tabs.frame(1)
+          ).getBoundingClientRect();
+          return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+        }, sel);
+      await page.evaluate(() => document.querySelector('.winopt[data-layout="2v"]').click());
+      await page.waitForTimeout(800);
+      let p = await mid(true);
+      await page.mouse.click(p.x, p.y);
+      await page.waitForTimeout(300);
+      const left = await activeId();
+      p = await mid(false);
+      await page.mouse.click(p.x, p.y);
+      await page.waitForTimeout(300);
+      const right = await activeId();
+      p = await mid(true);
+      await page.mouse.click(p.x, p.y);
+      await page.waitForTimeout(300);
+      const back = await activeId();
+      /* the second tab in view again afterwards, as the checks below expect */
+      p = await mid(false);
+      await page.mouse.click(p.x, p.y);
+      await page.waitForTimeout(300);
+      await page.evaluate(() => document.querySelector('.winopt[data-layout="1"]').click());
+      await page.waitForTimeout(500);
+      check(
+        'side by side, the pane clicked is the active tab (Print acts on it)',
+        left === 0 && right === 1 && back === 0,
+        {
+          left,
+          right,
+          back,
+        },
+      );
+    }
     /* light or dark, switched in the second tab, changes the bar and the first too */
     const uiOf = async () => ({
       app: await page.evaluate(() => document.body.dataset.ui),
