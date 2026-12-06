@@ -1025,6 +1025,21 @@
       if (moved) stage.scrollTo({ top: top + moved, behavior: 'instant' });
     };
   }
+  /* Every page is centred on one middle line (css/app.css .stage). A page
+     that arrives wider than the rest widens the column; once that overflows
+     the window, the line would move right by half the growth. Notes where
+     the line is on screen; the function it returns scrolls it back there.
+     Two pages side by side have no one middle line and are left alone. */
+  function axisHold() {
+    const box = S.items[0] && S.items[0].box;
+    if (!box || !box.isConnected || spreadOn() || trSideBySide()) return function () {};
+    const mid = function () { const r = box.getBoundingClientRect(); return r.left + r.width / 2; };
+    const before = mid();
+    return function () {
+      const moved = mid() - before;
+      if (Math.abs(moved) > 0.5) stage.scrollTo({ left: stage.scrollLeft + moved, behavior: 'instant' });
+    };
+  }
   function flushResizes() {
     resizeRaf = 0;
     const list = Array.from(resizeQ);
@@ -1036,12 +1051,14 @@
        size, and holding the middle instead left the reader pages short. */
     const target = jumpHold && jumpHold.box && jumpHold.box.isConnected ? jumpHold : null;
     const hold = target ? function () { stage.scrollTop = target.box.offsetTop - 14; } : holdMiddle();
+    const holdAxis = axisHold();
     list.forEach(function (it) {
       if (!it.estimated || !it.page || !it.inner || !it.box || !it.box.isConnected) return;
       it.estimated = false;
       sizeItem(it, false);
     });
     hold();
+    holdAxis();
     renderVisible();
   }
 
@@ -1274,8 +1291,19 @@
     /* after a zoom, the pages away from the screen take their new size now:
        keep the page being read where it is */
     const hold = opts && opts.hold ? holdMiddle() : null;
+    /* the pages away from the screen may be the widest: the column they
+       widen keeps its middle line where it is on screen */
+    const holdAxis = hold ? axisHold() : null;
     applySizes();
-    if (hold) hold();
+    if (hold) { hold(); holdAxis(); }
+    /* a fit sizes page 1 to the window: with a wider sheet in the binder the
+       column of pages overflows it, so put the column's middle line, which
+       every page is centred on, in the middle of the window (css/app.css
+       .stage). Two pages side by side keep their own layout. */
+    else if (S.fit && !spreadOn() && !trSideBySide()) {
+      const over = stage.scrollWidth - stage.clientWidth;
+      stage.scrollTo({ left: over > 0 ? over / 2 : 0, behavior: 'instant' });
+    }
     EXT.emit('layout');                  /* the pages' new size: what is drawn to scale over them follows */
     DETAILED.forEach(dropDetail);
     S.items.forEach(function (it) {
