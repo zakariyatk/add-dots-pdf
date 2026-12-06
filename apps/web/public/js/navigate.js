@@ -11,16 +11,10 @@
      · hold Space            — borrows the hand from whatever tool is live
      · drag the middle mouse — pans from any tool without switching at all
 
-   Panning is not limited by the scrollbars. A scroller stops dead at the edge
-   of its content, which is exactly wrong when you are zoomed into the corner
-   of a big drawing and want to swing it into the middle of the screen. So the
-   drag is tracked as one continuous coordinate per axis: whatever the scroller
-   will take it takes, and everything it refuses becomes a CSS translate on the
-   pages. The document floats free in all four directions and hands itself back
-   to normal scrolling the moment the drag re-enters the content.
-
-   That translate goes on .pagebox, which does not change offsetTop — so
-   core's goTo, its lazy-render pass and the thumbnails are untouched. */
+   Panning stops at the edges of the content, as Acrobat's hand does: the
+   page's border stays where the layout puts it, zoomed or not, and never
+   drifts off into the grey beside it. (It used to float free past the edges,
+   as a CSS translate on .pagebox; that offset is now kept at zero.) */
 (function () {
   'use strict';
 
@@ -64,18 +58,13 @@
       /* One continuous coordinate per axis: scroll position minus the float.
          Tracking it this way is what lets a drag cross the edge of the content
          and come back without jumping. */
-      grab = {
-        x: clientX, y: clientY,
-        vx: stage.scrollLeft - offX,
-        vy: stage.scrollTop  - offY,
-        sx: stage.scrollLeft,
-        sy: stage.scrollTop
-      };
+      if (offX || offY) setOffset(0, 0);
+      grab = { x: clientX, y: clientY };
       document.body.classList.add('panning');
     }
 
-    /* The clamp-and-float maths shared by every way of panning: take what the
-       scroller will give on each axis, and let the rest become the CSS float. */
+    /* The clamp shared by every way of panning: the scroller takes what it
+       can on each axis, and stops at the edge of the content. */
     function applyPanWant(wantX, wantY) {
       const maxX = Math.max(0, stage.scrollWidth  - stage.clientWidth);
       const maxY = Math.max(0, stage.scrollHeight - stage.clientHeight);
@@ -86,22 +75,17 @@
       stage.scrollLeft = sx;
       stage.scrollTop  = sy;
 
-      /* Whatever the scroller would not take is the float. It returns to zero
-         on its own as soon as the drag re-enters the scrollable range. */
-      setOffset(sx - wantX, sy - wantY);
+      if (offX || offY) setOffset(0, 0);
     }
 
     function moveGrab(clientX, clientY) {
       if (!grab) return;
-      /* The pages can move under a drag: a zoom gives the pages away from the
-         screen their new size as it settles, and scrolls to keep the place.
-         That counts as the drag's own starting point, or the next move
-         writes the old position back and lands the reader pages away. */
-      grab.vx += stage.scrollLeft - grab.sx;
-      grab.vy += stage.scrollTop - grab.sy;
-      applyPanWant(grab.vx - (clientX - grab.x), grab.vy - (clientY - grab.y));
-      grab.sx = stage.scrollLeft;
-      grab.sy = stage.scrollTop;
+      /* step by step from where the scroller is now, so a zoom settling
+         under the drag is followed, and a drag back from an edge moves the
+         page at once instead of first undoing the overshoot */
+      const dx = clientX - grab.x, dy = clientY - grab.y;
+      grab.x = clientX; grab.y = clientY;
+      applyPanWant(stage.scrollLeft - dx, stage.scrollTop - dy);
     }
 
     /* A trackpad's two-finger pan never touches beginGrab/moveGrab — it comes
@@ -109,7 +93,7 @@
        scroll semantics (delta down moves the content up), not grab semantics,
        since that is what a two-finger swipe already means everywhere else. */
     function applyPanDelta(dx, dy) {
-      applyPanWant((stage.scrollLeft - offX) + dx, (stage.scrollTop - offY) + dy);
+      applyPanWant(stage.scrollLeft + dx, stage.scrollTop + dy);
     }
 
     function endGrab() {
