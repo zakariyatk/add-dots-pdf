@@ -2232,9 +2232,18 @@ try {
       ),
     );
 
-    /* Insert Blank Page: A3 landscape, two before pages 1 and 3, then one at the end */
+    /* blank pages added to the open PDF: the very New Blank PDF dialog (its
+       title, no "Insert to", Create), the pages after the page on screen */
     const n0 = await n();
+    await page.evaluate(() => window.ADDPDF.goTo(3));
+    await page.waitForFunction(() => window.ADDPDF.S.current === 3, null, { timeout: 5000 }).catch(() => {});
     await page.evaluate(() => window.ADDPDF.openBlankPageDialog());
+    const same = await page.evaluate(() => ({
+      title: document.getElementById('blankTitle').textContent,
+      whereHidden: document.getElementById('blankWhereBox').hidden,
+      go: document.getElementById('blankGo').textContent,
+      size: document.getElementById('blankSize').value,
+    }));
     await page.selectOption('#blankSize', 'a3');
     await page.selectOption('#blankOrient', 'l');
     const wh = await page.evaluate(() => [
@@ -2242,32 +2251,22 @@ try {
       document.getElementById('blankH').value,
     ]);
     await page.fill('#blankQty', '2');
-    await page.fill('#blankPages', '1,3');
-    await page.selectOption('#blankPos', 'before');
     await page.click('#blankGo');
     await page
-      .waitForFunction((k) => window.ADDPDF.S.items.length === k + 4, n0, { timeout: 15000 })
+      .waitForFunction((k) => window.ADDPDF.S.items.length === k + 2, n0, { timeout: 15000 })
       .catch(() => {});
     const at = await page.evaluate(() =>
       window.ADDPDF.S.items.map((it, i) => (it.src.synthetic ? i + 1 : 0)).filter(Boolean),
     );
     check(
-      'Insert Blank Page puts A3 landscape pages before pages 1 and 3',
-      wh.join('x') === '420x297' && JSON.stringify(at) === '[1,2,5,6]',
-      { wh, at },
-    );
-    await page.evaluate(() => window.ADDPDF.openBlankPageDialog());
-    await page.check('input[name="blankWhere"][value="end"]');
-    await page.click('#blankGo');
-    await page
-      .waitForFunction((k) => window.ADDPDF.S.items.length === k + 5, n0, { timeout: 15000 })
-      .catch(() => {});
-    check(
-      'and at the end',
-      await page.evaluate(() => {
-        const it = window.ADDPDF.S.items;
-        return !!it[it.length - 1].src.synthetic;
-      }),
+      'Blank pages in an open PDF: the New Blank PDF dialog, A3 landscape pages after the page on screen',
+      same.title === 'New Blank PDF' &&
+        same.whereHidden &&
+        same.go === 'Create' &&
+        same.size === 'a4' &&
+        wh.join('x') === '420x297' &&
+        JSON.stringify(at) === '[4,5]',
+      { same, wh, at },
     );
 
     /* area highlight: a box dragged over the page */
