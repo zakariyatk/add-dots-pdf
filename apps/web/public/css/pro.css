@@ -2744,3 +2744,37 @@ html[data-dir="rtl"] :where(button, a, label, span, b, small, em, strong, h1, h2
 .mpphoto .phres input { width: 50px; height: 26px; box-sizing: border-box; border: 1px solid var(--line); border-radius: 4px; background: var(--chrome-2); color: var(--text); font: inherit; font-size: 12px; text-align: right; padding: 0 4px }
 .mpphoto .phres b { color: var(--text); font-weight: 500; min-width: 30px; font-variant-numeric: tabular-nums }
 .mpphoto .phchk { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text) }
+
+/* ---- Image Trace (js/trace.js): a picture traced into paths, in Properties,
+   as Illustrator's Image Trace panel; its sliders and groups are Photo's ---- */
+.mptrace .trstart { display: flex; gap: 6px; align-items: center; min-width: 0 }
+.mptrace .trstart select { flex: 1; min-width: 0; height: 28px; border: 1px solid var(--line); border-radius: 4px; background: var(--chrome-2); color: var(--text); font: inherit; font-size: 12px; padding: 0 6px }
+.mptrace .trstart[hidden], .mptrace .trpanel[hidden], .mptrace .pprow[hidden], .mptrace .phs[hidden] { display: none !important }
+.mptrace .trpanel { display: flex; flex-direction: column; gap: 8px; min-width: 0 }
+.mptrace .pprow > span:first-child { width: 52px }
+.mptrace .pprow select { flex: 1 1 auto; min-width: 0; max-width: none }
+.mptrace .ppb.primary { background: var(--fill, #7B5CFF); border-color: var(--fill, #7B5CFF); color: #fff; font-weight: 600 }
+.mptrace .ppb.primary:hover:not(:disabled) { background: color-mix(in srgb, #000 12%, var(--fill, #7B5CFF)) }
+.mptrace .trn { display: inline-flex; align-items: center; gap: 3px }
+.mptrace .trn em { font-style: normal; font-size: 11px; color: var(--text-dim) }
+.mptrace .phs > .trn .phn { width: 48px; height: 22px; box-sizing: border-box; border: 1px solid var(--line); border-radius: 4px; background: var(--chrome-2); color: var(--text); font: inherit; font-size: 11.5px; text-align: right; padding: 0 4px; font-variant-numeric: tabular-nums; -moz-appearance: textfield }
+.mptrace .phs > .trn .phn::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0 }
+.mptrace .trseg { display: flex; flex: 1 1 auto; min-width: 0; border: 1px solid var(--line); border-radius: 4px; overflow: hidden }
+.mptrace .trseg .ppb { flex: 1 1 0; min-width: 0; border: 0; border-radius: 0; height: 26px; padding: 0 4px; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.mptrace .trseg .ppb + .ppb { border-left: 1px solid var(--line) }
+.mptrace .trseg .ppb.on { background: var(--sel, color-mix(in srgb, var(--fill, #7B5CFF) 18%, var(--chrome-2))); color: var(--text); font-weight: 600 }
+.mptrace .trchks { display: inline-flex; flex-wrap: wrap; gap: 4px 14px }
+/* a label over a control too wide to sit beside it */
+.mptrace .pprow.trwide { flex-wrap: wrap; row-gap: 5px }
+.mptrace .pprow.trwide > span:first-child { width: 100% }
+.mptrace .pprow.trwide > .trseg, .mptrace .pprow.trwide > .trchks { flex: 1 1 100% }
+.mptrace .trinfo { display: flex; flex-wrap: wrap; justify-content: flex-start; gap: 2px 12px; font-size: 11px; color: var(--text-dim); border-top: 1px solid var(--line); padding-top: 8px }
+.mptrace .trinfo b { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; margin-left: 3px }
+.mptrace .trstat { font-size: 11.5px; color: var(--fill, #7B5CFF); min-height: 0 }
+.mptrace .trstat.on::before { content: ''; display: inline-block; width: 9px; height: 9px; margin-right: 6px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; vertical-align: -1px; animation: trspin .7s linear infinite }
+@keyframes trspin { to { transform: rotate(360deg) } }
+@media (prefers-reduced-motion: reduce) { .mptrace .trstat.on::before { animation: none } }
+.mptrace .trfoot { display: flex; gap: 6px; align-items: center }
+.mptrace .trfoot .ppb { flex: 1 1 0 }
+.mptrace .trfoot .phchk { flex: 1 1 0 }
+.mptrace .trfoot [hidden] { display: none !important }

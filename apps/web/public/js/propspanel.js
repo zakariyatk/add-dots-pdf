@@ -82,6 +82,8 @@
       transform: section('ppTransform', 'Transform'),
       appear: section('ppAppear', 'Appearance'),
       kind: section('ppKind', ''),
+      /* a picture traced into paths (js/trace.js), as Illustrator's Image Trace */
+      trace: section('ppTrace', 'Image Trace'),
       /* a picture's photo editing (js/photo.js), as Photoshop's Properties */
       photo: section('ppPhoto', 'Photo'),
       align: section('ppAlign', null),
@@ -93,6 +95,7 @@
       transform: ['mpMove'],
       appear: ['fsWrap', 'mpFillBtn', 'mpStrokeBtn', 'mpBgBtn', 'mpStyleWrap', 'mpWidthWrap', 'mpCapWrap', 'mpJoinWrap', '@mpOpacity', 'mpGrad'],
       kind: ['mpText', 'mpType', 'mpExt'],
+      trace: ['mpTrace'],
       photo: ['mpPhoto'],
       align: ['mpArrange'],
       quick: []

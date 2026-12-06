@@ -16,7 +16,10 @@ import type { Mark, PageItem, Pt } from '../model';
 import { hexRgb, type Extra } from '../save';
 import { shOp } from '../style';
 import { drawLine, fitLine, textWidth, type Face } from '../text';
+import { traceMarks, traced } from '../trace';
 import type { Painter } from './common';
+import { penPainters } from './pen';
+import { vpathPainters } from './vpath';
 
 export interface ImageMark extends Mark {
   t: 'image' | 'video' | 'sig' | 'istamp';
@@ -91,6 +94,8 @@ export async function prepareInsert(out: PDFDocument, items: PageItem[], extra: 
   for (const it of items) {
     for (const s of it.shapes) {
       if ((s.t !== 'image' && s.t !== 'video') || !s.url) continue;
+      /* a traced picture saves as its paths: its pixels are not needed */
+      if (traced(s)) continue;
       const pic = picOf(s as ImageMark);
       if (imgs[pic]) continue;
       const img = await embedAny(out, pic);
@@ -139,6 +144,15 @@ function paintBorder(p: Parameters<Painter>[0], s: Mark): void {
 }
 
 const image: Painter = (p, s: ImageMark, ctx) => {
+  /* traced (js/trace.js): its paths, in vector, where the picture was */
+  if (traced(s)) {
+    for (const m of traceMarks(s)) {
+      const paint = m.t === 'vpath' ? vpathPainters.vpath : penPainters.pen;
+      if (paint) paint(p, m, ctx);
+    }
+    paintBorder(p, s);
+    return;
+  }
   const imgs = ctx.extra.insImgs as Record<string, PDFImage> | undefined;
   const img = imgs && imgs[picOf(s)];
   if (img) {

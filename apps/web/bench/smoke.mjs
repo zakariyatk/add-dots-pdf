@@ -4644,6 +4644,197 @@ try {
     await ctx.close();
   }
 
+  /* ---- Image Trace (js/trace.js, js/tracecore.js): a picture traced in
+     a worker, live as a setting changes, saved as vector paths (no picture
+     in the file); Expand makes a group of editable paths, one undo step ---- */
+  {
+    const { ctx, page, errors } = await fresh(browser);
+    await open(page, COLUMNS);
+    await page.evaluate(() => {
+      const c = document.createElement('canvas');
+      c.width = 600;
+      c.height = 400;
+      const g = c.getContext('2d');
+      g.fillStyle = '#ffffff';
+      g.fillRect(0, 0, 600, 400);
+      g.fillStyle = '#e2483d';
+      g.beginPath();
+      g.arc(160, 200, 110, 0, 7);
+      g.fill();
+      g.fillStyle = '#ffffff';
+      g.beginPath();
+      g.arc(160, 200, 50, 0, 7);
+      g.fill();
+      g.fillStyle = '#1f4ae0';
+      g.fillRect(330, 90, 220, 220);
+      const it = window.ADDPDF.S.items[0];
+      it.shapes.push({
+        t: 'image',
+        id: 'tr1',
+        url: c.toDataURL('image/png'),
+        a: [100, 450],
+        b: [400, 650],
+        c: '#1C1F24',
+        w: 0,
+      });
+      window.ADDPDF.goTo(1);
+      window.ADDPDF.drawShapes(it);
+    });
+    const ib = await page.locator('.ins-mk image').first().boundingBox();
+    await page.mouse.click(ib.x + ib.width / 2, ib.y + ib.height / 2);
+    await page.evaluate(() => document.getElementById('tabProps').click());
+    await page.waitForTimeout(300);
+    const shown = await page.evaluate(() => ({
+      sec: !document.getElementById('mpTrace').hidden,
+      head: document.querySelector('#ppTrace .pphd') && document.querySelector('#ppTrace .pphd').textContent,
+      presets: [...document.querySelectorAll('#itrStartPreset option')].map((o) => o.textContent),
+    }));
+    const img = () =>
+      page.evaluate(() => {
+        const s = window.ADDPDF.S.items[0].shapes.find((m) => m.t === 'image');
+        return s ? { p: s.trace && s.trace.p, stats: s.trace && s.trace.v && s.trace.v.stats } : null;
+      });
+    /* the trace that comes back for the settings asked, not the one shown till then */
+    const lastV = () =>
+      page.evaluate(() => {
+        const s = window.ADDPDF.S.items[0].shapes.find((m) => m.t === 'image');
+        window.__trV = s && s.trace ? s.trace.v : null;
+      });
+    const traced = (want) =>
+      page
+        .waitForFunction(
+          (w) => {
+            const s = window.ADDPDF.S.items[0].shapes.find((m) => m.t === 'image');
+            return (
+              s &&
+              s.trace &&
+              s.trace.v &&
+              s.trace.v !== window.__trV &&
+              s.trace.p.preset === w.preset &&
+              s.trace.p.mode === w.mode
+            );
+          },
+          want,
+          { timeout: 30000 },
+        )
+        .catch(() => {});
+    const undo0 = await page.evaluate(() => window.ADDPDF.S.undo.length);
+    await lastV();
+    await page.selectOption('#itrStartPreset', 'colors3');
+    await page.click('#itrGo');
+    await traced({ preset: 'colors3', mode: 'color' });
+    const t1 = await img();
+    const drawn = await page.evaluate(() => document.querySelectorAll('.trace-mk path').length);
+    /* a preset picked again: traced again, live */
+    await lastV();
+    await page.selectOption('#itrPreset', 'bwLogo');
+    await traced({ preset: 'bwLogo', mode: 'bw' });
+    const t2 = await img();
+    const undo1 = await page.evaluate(() => window.ADDPDF.S.undo.length);
+    check(
+      'Image Trace: a picture selected shows Image Trace with every preset; it traces in Color, and again in Black and White',
+      shown.sec &&
+        shown.head === 'Image Trace' &&
+        [
+          'Auto Color',
+          'High Fidelity Photo',
+          'Low Fidelity Photo',
+          '3 Colors',
+          '6 Colors',
+          '16 Colors',
+          'Shades of Gray',
+          'Black and White Logo',
+          'Sketched Art',
+          'Silhouettes',
+          'Line Art',
+        ].every((n) => shown.presets.includes(n)) &&
+        t1 &&
+        t1.stats &&
+        t1.stats.colors === 3 &&
+        t1.stats.paths >= 3 &&
+        drawn === t1.stats.paths &&
+        t2 &&
+        t2.stats &&
+        t2.stats.colors <= 2 &&
+        undo1 === undo0 + 2,
+      {
+        shown: { sec: shown.sec, head: shown.head, n: shown.presets.length },
+        t1: t1 && t1.stats,
+        t2: t2 && t2.stats,
+        drawn,
+        undo0,
+        undo1,
+      },
+    );
+    /* saved: paths, not pixels */
+    const saved = async () => {
+      const b = Uint8Array.from(
+        await page.evaluate(async () =>
+          Array.from(await window.ADDPDF.buildPdf(window.ADDPDF.S.items, new Map(), {})),
+        ),
+      );
+      const doc = await PDFDocument.load(b);
+      let images = 0;
+      doc.context.enumerateIndirectObjects().forEach(([, o]) => {
+        if (o instanceof PDFLib.PDFRawStream && o.dict.get(PDFName.of('Subtype')) === PDFName.of('Image'))
+          images++;
+      });
+      const pg = doc.getPage(0);
+      const cs = pg.node.Contents();
+      const refs = cs instanceof PDFArray ? cs.asArray() : [pg.node.get(PDFName.of('Contents'))];
+      let ops = '';
+      for (const r of refs) {
+        const st = doc.context.lookup(r);
+        if (st instanceof PDFLib.PDFRawStream)
+          ops += Buffer.from(decodePDFRawStream(st).decode()).toString('latin1');
+      }
+      return { images, curves: (ops.match(/ c\n/g) || []).length };
+    };
+    const pdf1 = await saved();
+    check(
+      'Image Trace: the saved PDF has the trace as vector paths, and no picture',
+      pdf1.images === 0 && pdf1.curves > 10,
+      pdf1,
+    );
+    /* Expand: a group of paths in the picture's place, selected, one undo step */
+    await page.click('#itrExpand');
+    await page.waitForTimeout(400);
+    const ex = await page.evaluate(() => {
+      const X = window.ADDPDF,
+        it = X.S.items[0];
+      const m = it.shapes.filter((s) => s.t === 'pen' || s.t === 'vpath');
+      return {
+        image: it.shapes.some((s) => s.t === 'image'),
+        n: m.length,
+        groups: new Set(m.map((s) => s.grp)).size,
+        allGrouped: m.every((s) => s.grp != null),
+        sel: X.selList().length,
+        undo: X.S.undo.length,
+      };
+    });
+    const pdf2 = await saved();
+    await page.evaluate(() => document.getElementById('btnUndo').click());
+    await page.waitForTimeout(300);
+    const back = await img();
+    check(
+      "Image Trace: Expand makes a selected group of editable paths in the picture's place, saved the same; Undo brings the traced picture back",
+      !ex.image &&
+        ex.n === t2.stats.paths &&
+        ex.groups === 1 &&
+        ex.allGrouped &&
+        ex.sel === ex.n &&
+        ex.undo === undo1 + 1 &&
+        pdf2.images === 0 &&
+        pdf2.curves === pdf1.curves &&
+        back &&
+        back.p &&
+        back.p.preset === 'bwLogo',
+      { ex, pdf2, back: back && back.p && back.p.preset },
+    );
+    check('no errors on the page', errors.length === 0, errors);
+    await ctx.close();
+  }
+
   /* ---- pixel selection (js/pxsel.js): Marquee, Lasso and Selection
      flyouts; the Magic Wand and Rectangular Marquee select a photo's
      pixels; Delete takes them away (a setting, undone), Ctrl+J makes a new
