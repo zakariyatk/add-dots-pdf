@@ -251,6 +251,29 @@
   .pop.blankdlg input[type=radio]{width:16px;height:16px;margin:0;flex:none;accent-color:var(--accent,#7B5CFF)}
   .pop.blankdlg footer .btn:not(.primary){border:1px solid var(--line)}
   .blankdlg footer .btn{min-width:96px;justify-content:center;height:34px}
+  /* Insert PDF: which pages (pagepick.js), in the New Blank PDF dialog's frame */
+  .pop.blankdlg.pagepick{width:min(720px,calc(100vw - 24px));display:flex;flex-direction:column;max-height:calc(100vh - 40px);overflow:hidden}
+  .pop.blankdlg.pagepick[hidden]{display:none}
+  .pagepick .ppkbody{overflow:auto;padding:0 16px;min-height:0;flex:1 1 auto}
+  .pagepick .ppkfile h4{margin:14px 0 8px;display:flex;align-items:baseline;gap:8px;min-width:0}
+  .pagepick .ppkname{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+  .pagepick .ppkfile h4 small{font-weight:400;color:var(--text-dim);flex:none}
+  .pagepick .ppkrow{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:10px}
+  .pop.blankdlg.pagepick .ppkrange{width:160px;height:30px;box-sizing:border-box}
+  .pagepick .ppkrange.bad{border-color:var(--danger);outline-color:var(--danger)}
+  .pagepick .ppkgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:10px;padding-bottom:6px}
+  .pagepick .ppkpg{display:flex;flex-direction:column;align-items:center;gap:5px;padding:6px;border:2px solid transparent;border-radius:6px;
+                   background:var(--chrome-2);color:inherit;font:inherit;font-size:12px;cursor:pointer}
+  .pagepick .ppkpg canvas{width:100%;max-height:120px;object-fit:contain;background:#fff;box-shadow:0 0 0 1px var(--line);opacity:.45}
+  .pagepick .ppkpg span{display:flex;align-items:center;gap:5px;color:var(--text-dim)}
+  .pagepick .ppktick{width:14px;height:14px;border:1.5px solid var(--line);border-radius:3px;box-sizing:border-box;flex:none}
+  .pagepick .ppkpg.on{border-color:var(--accent,#7B5CFF)}
+  .pagepick .ppkpg.on canvas{opacity:1}
+  .pagepick .ppkpg.on span{color:var(--text);font-weight:600}
+  .pagepick .ppkpg.on .ppktick{background:var(--accent,#7B5CFF);border-color:var(--accent,#7B5CFF);
+    background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 6.2l2.3 2.3 4.7-5' fill='none' stroke='white' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")}
+  .pagepick .ppkpg:focus-visible{outline:2px solid var(--accent,#7B5CFF);outline-offset:2px}
+  .pagepick footer{flex:none}
   /* document tabs (tabs.js): a bar over the app, each other PDF a frame below it */
   .doctabs{display:flex;align-items:flex-end;gap:2px;padding:6px 8px 0;background:var(--chrome-2);
            border-bottom:1px solid var(--line);flex:none;min-height:34px;box-sizing:border-box}

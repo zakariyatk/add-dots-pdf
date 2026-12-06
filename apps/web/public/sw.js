@@ -57,6 +57,7 @@ const SHELL = [
   'js/forms.js',
   'js/imgread.js',
   'js/insert.js',
+  'js/pagepick.js',
   'js/photo.js',
   'js/tracecore.js',
   'js/trace.js',

@@ -4974,6 +4974,32 @@ try {
         at: after.indexOf('one.pdf'),
       },
     );
+    /* a PDF of several pages: which pages, picked first (js/pagepick.js) */
+    const four = await PDFDocument.create();
+    for (let i = 0; i < 4; i++) four.addPage([300, 400]);
+    const { fc: fc3 } = await menuTo('PDF');
+    await fc3.setFiles({
+      name: 'four.pdf',
+      mimeType: 'application/pdf',
+      buffer: Buffer.from(await four.save()),
+    });
+    await page.waitForSelector('#pagePickDlg:not([hidden])', { timeout: 10000 }).catch(() => {});
+    const asked = await page.evaluate(() => document.querySelectorAll('#pagePickDlg .ppkpg.on').length);
+    await page.fill('#pagePickDlg .ppkrange', '1, 3-4');
+    await page.click('#pagePickDlg .ppkpg[data-n="4"]');
+    const btn = await page.textContent('#ppkGo');
+    await page.click('#ppkGo');
+    await page
+      .waitForFunction((n) => window.ADDPDF.S.items.length === n + 3, n0, { timeout: 15000 })
+      .catch(() => {});
+    const got = await page.evaluate(() =>
+      window.ADDPDF.S.items.filter((it) => it.src && it.src.name === 'four.pdf').map((it) => it.num),
+    );
+    check(
+      'Menu > Insert > PDF of several pages: its pages to pick, all to start; typed and clicked, only those go in',
+      asked === 4 && btn === 'Insert 2 pages' && JSON.stringify(got) === JSON.stringify([1, 3]),
+      { asked, btn, got },
+    );
     check('no errors on the page', errors.length === 0, errors);
     await ctx.close();
   }

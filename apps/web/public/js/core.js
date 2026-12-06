@@ -8704,7 +8704,9 @@
      after the page on screen, S.items.length joins them on at the end. The whole
      batch is a single undo step. */
   let merging = false;
-  async function insertPdfs(list, at) {
+  /* opts.choose: the pages of a PDF of more than one page are picked first
+     (js/pagepick.js: Insert PDF); cancelled, nothing is added */
+  async function insertPdfs(list, at, opts) {
     if (merging) { toast('Still adding the last batch — one moment'); return; }
     const files = Array.prototype.slice.call(list || []);
     const pdfs = files.filter(isPdf);
@@ -8732,16 +8734,29 @@
       return;
     }
 
+    let picks = null;
+    if (opts && opts.choose && EXT.pickPdfPages && loaded.some(function (L) { return L.doc.numPages > 1; })) {
+      picks = await EXT.pickPdfPages(loaded.map(function (L) { return { name: L.name, doc: L.doc }; }));
+      if (!picks) {
+        loaded.forEach(function (L) { try { L.doc.destroy(); } catch (e) { /* gone */ } });
+        return;
+      }
+    }
+
     if (at == null) at = S.current;
     at = Math.max(0, Math.min(S.items.length, at));
 
     snapshot();
     const added = [];
-    loaded.forEach(function (L) {
+    loaded.forEach(function (L, k) {
+      const nums = picks ? picks[k] : null;
+      if (nums && !nums.length) return;
       const src = { id: ++srcId, name: L.name, bytes: L.bytes, doc: L.doc };
       S.sources.push(src);
-      for (let i = 1; i <= L.doc.numPages; i++) added.push(newItem(src, i, 0, true));
+      if (nums) nums.forEach(function (i) { added.push(newItem(src, i, 0, true)); });
+      else for (let i = 1; i <= L.doc.numPages; i++) added.push(newItem(src, i, 0, true));
     });
+    if (!added.length) { toast('No pages picked'); return; }
     S.items.splice.apply(S.items, [at, 0].concat(added));
     invalidateSearch();
     await syncAll();
@@ -11244,7 +11259,8 @@
   });
   $('fileAdd').addEventListener('change', function (e) {
     const files = e.target.files;
-    if (files && files.length) insertPdfs(files, addMode === 'end' ? S.items.length : S.current);
+    /* Insert PDF (after the page on screen) asks which pages; Merge adds them all */
+    if (files && files.length) insertPdfs(files, addMode === 'end' ? S.items.length : S.current, { choose: addMode !== 'end' });
     addMode = 'after';
     e.target.value = '';
   });
