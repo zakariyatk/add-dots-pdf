@@ -4721,7 +4721,8 @@ try {
     const undo0 = await page.evaluate(() => window.ADDPDF.S.undo.length);
     await lastV();
     await page.selectOption('#itrStartPreset', 'colors3');
-    await page.click('#itrGo');
+    /* traced from the button on the bar beside the page */
+    await page.click('#qtTrace');
     await traced({ preset: 'colors3', mode: 'color' });
     const t1 = await img();
     const drawn = await page.evaluate(() => document.querySelectorAll('.trace-mk path').length);

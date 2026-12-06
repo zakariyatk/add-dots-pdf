@@ -499,7 +499,55 @@
     document.addEventListener('pointerup', function () { setTimeout(sync, 0); });
     document.addEventListener('keyup', function () { setTimeout(sync, 0); });
 
-    X.imageTrace = { trace: traceImage, expand: expand, release: release, run: run, sync: sync };
+    /* ---------------- the button on the tool bar beside the page ----------------
+       Image Trace, as Illustrator's Object > Image Trace > Make: the picture
+       selected is traced with the preset picked (Default to start), and the
+       Image Trace panel opens in Properties to change it. Already traced, the
+       panel opens. With no picture selected, it says what to do. */
+    function fromBar() {
+      const s = sel();
+      if (!s) {
+        X.toast(S.sel && S.sel.it && X.selList().length > 1 ? 'Select one picture to trace' : 'Select a picture (PNG, JPEG or BMP) to trace, then Image Trace', true);
+        return;
+      }
+      if (!s.trace) $('itrGo').click();
+      const tab = $('tabProps');
+      if (tab) tab.click();
+      sync();
+      setTimeout(function () { if (!sec.hidden) sec.scrollIntoView({ block: 'nearest' }); }, 50);
+    }
+    const BAR_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="14" height="11" rx="1.5"/>' +
+      '<circle cx="7.5" cy="7" r="1.3"/><path d="M4 13l4-4 3 3 2-2 3 3"/>' +
+      '<path d="M8.5 20.5C10 16 16 14.5 20.5 16.5"/><rect x="7.2" y="19.2" width="2.6" height="2.6"/><rect x="19.2" y="15.2" width="2.6" height="2.6"/></svg>';
+    function addToBar() {
+      const rail = $('quickRail');
+      if (!rail || $('qtTrace')) return;
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'btn'; b.id = 'qtTrace';
+      b.title = 'Image Trace: trace the picture selected into vector paths';
+      b.setAttribute('aria-label', 'Image Trace');
+      b.dataset.label = 'Image Trace';
+      b.innerHTML = BAR_ICON;
+      b.addEventListener('click', fromBar);
+      /* after Shape Builder, and kept there when the bar is laid out again
+         (js/toolgroups.js) */
+      const after = $('qtShapeBuilder');
+      if (after && after.parentNode === rail) after.insertAdjacentElement('afterend', b);
+      else rail.insertBefore(b, $('qLast') && $('qLast').parentNode === rail ? $('qLast') : null);
+      const reg = X.toolGroups && X.toolGroups.registry;
+      if (reg) {
+        const k = reg.findIndex(function (e) { return e.rail === 'qtShapeBuilder'; });
+        reg.splice(k >= 0 ? k + 1 : reg.length, 0, { rail: 'qtTrace' });
+      }
+      /* on the Photo tab's bar too (js/pxsel.js lights what each bar holds) */
+      b.classList.add('ph-on');
+      if (X.toolbar && X.toolbar.snapIcons) X.toolbar.snapIcons();
+    }
+    /* the bar is made by modules that load after this one */
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', addToBar);
+    else setTimeout(addToBar, 0);
+
+    X.imageTrace = { trace: traceImage, expand: expand, release: release, run: run, sync: sync, fromBar: fromBar };
     sync();
   });
 })();
