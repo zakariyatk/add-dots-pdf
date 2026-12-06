@@ -2748,7 +2748,9 @@ html[data-dir="rtl"] :where(button, a, label, span, b, small, em, strong, h1, h2
 /* ---- Image Trace (js/trace.js): a picture traced into paths, in Properties,
    as Illustrator's Image Trace panel; its sliders and groups are Photo's ---- */
 .mptrace .trstart { display: flex; gap: 6px; align-items: center; min-width: 0 }
-.mptrace .trstart select { flex: 1; min-width: 0; height: 28px; border: 1px solid var(--line); border-radius: 4px; background: var(--chrome-2); color: var(--text); font: inherit; font-size: 12px; padding: 0 6px }
+.mptrace .trstart { flex-wrap: wrap }
+.mptrace .trstart > .ppb { flex: 1 0 auto }
+.mptrace .trstart select { flex: 1 1 120px; min-width: 110px; height: 28px; border: 1px solid var(--line); border-radius: 4px; background: var(--chrome-2); color: var(--text); font: inherit; font-size: 12px; padding: 0 6px }
 .mptrace .trstart[hidden], .mptrace .trpanel[hidden], .mptrace .pprow[hidden], .mptrace .phs[hidden] { display: none !important }
 .mptrace .trpanel { display: flex; flex-direction: column; gap: 8px; min-width: 0 }
 .mptrace .pprow > span:first-child { width: 52px }

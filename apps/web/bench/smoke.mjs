@@ -4910,11 +4910,14 @@ try {
       });
       const [fc] = await Promise.all([
         page.waitForEvent('filechooser'),
-        page.click(`.abpop.absub .abitem:has-text("${which}")`),
+        page
+          .locator('.abpop.absub .abitem')
+          .filter({ hasText: new RegExp('^' + which.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '$') })
+          .click(),
       ]);
       return { sub, fc };
     };
-    const { sub, fc } = await menuTo('Image');
+    const { sub, fc } = await menuTo('Image…');
     await fc.setFiles([
       { name: 'a.bmp', mimeType: 'image/bmp', buffer: bmp },
       { name: 'b.tif', mimeType: 'image/tiff', buffer: tif },
@@ -4944,10 +4947,10 @@ try {
         images++;
     });
     check(
-      'Menu > Insert: a submenu out to the right with Image and PDF; Image puts BMP and TIFF on the page on screen, saved in the PDF',
+      'Menu > Insert: a submenu out to the right with Image, PDF and PDF as new pages; Image puts BMP and TIFF on the page on screen, saved in the PDF',
       sub &&
         sub.right &&
-        JSON.stringify(sub.items) === JSON.stringify(['Image…', 'PDF…']) &&
+        JSON.stringify(sub.items) === JSON.stringify(['Image…', 'PDF…', 'PDF as new pages…']) &&
         placed.length === 2 &&
         placed.every((p) => p.png && p.iw === W && p.ih === H) &&
         images >= 1,
@@ -4956,7 +4959,7 @@ try {
     /* Insert > PDF: a one-page PDF, after page 2 */
     const one = await PDFDocument.create();
     one.addPage([300, 200]);
-    const { fc: fc2 } = await menuTo('PDF');
+    const { fc: fc2 } = await menuTo('PDF as new pages…');
     await fc2.setFiles({
       name: 'one.pdf',
       mimeType: 'application/pdf',
@@ -4967,7 +4970,7 @@ try {
       .catch(() => {});
     const after = await page.evaluate(() => window.ADDPDF.S.items.map((it) => it.src && it.src.name));
     check(
-      'Menu > Insert > PDF: its pages go in after the page on screen',
+      'Menu > Insert > PDF as new pages: its pages go in after the page on screen',
       after.length === n0 + 1 && after[2] === 'one.pdf',
       {
         n0,
@@ -4977,7 +4980,7 @@ try {
     /* a PDF of several pages: which pages, picked first (js/pagepick.js) */
     const four = await PDFDocument.create();
     for (let i = 0; i < 4; i++) four.addPage([300, 400]);
-    const { fc: fc3 } = await menuTo('PDF');
+    const { fc: fc3 } = await menuTo('PDF as new pages…');
     await fc3.setFiles({
       name: 'four.pdf',
       mimeType: 'application/pdf',
@@ -4996,9 +4999,70 @@ try {
       window.ADDPDF.S.items.filter((it) => it.src && it.src.name === 'four.pdf').map((it) => it.num),
     );
     check(
-      'Menu > Insert > PDF of several pages: its pages to pick, all to start; typed and clicked, only those go in',
+      'Menu > Insert > PDF as new pages, of several: its pages to pick, all to start; typed and clicked, only those go in',
       asked === 4 && btn === 'Insert 2 pages' && JSON.stringify(got) === JSON.stringify([1, 3]),
       { asked, btn, got },
+    );
+    /* Insert > PDF: two of its pages placed on the page on screen, as
+       pictures are, selected together; saved as those pages in vector */
+    const n1 = await page.evaluate(() => window.ADDPDF.S.items.length);
+    const cur = await page.evaluate(() => window.ADDPDF.S.current);
+    const twoText = await PDFDocument.create();
+    const hf = await twoText.embedFont(StandardFonts.Helvetica);
+    for (let i = 1; i <= 3; i++)
+      twoText.addPage([300, 200]).drawText('Placed ' + i, { x: 20, y: 90, size: 28, font: hf });
+    const { fc: fc4 } = await menuTo('PDF…');
+    await fc4.setFiles({
+      name: 'three.pdf',
+      mimeType: 'application/pdf',
+      buffer: Buffer.from(await twoText.save()),
+    });
+    await page.waitForSelector('#pagePickDlg:not([hidden])', { timeout: 10000 }).catch(() => {});
+    await page.fill('#pagePickDlg .ppkrange', '1, 3');
+    await page.click('#ppkGo');
+    await page
+      .waitForFunction(
+        (c) => window.ADDPDF.S.items[c - 1].shapes.filter((m) => m.t === 'image' && m.pdf).length === 2,
+        cur,
+        {
+          timeout: 15000,
+        },
+      )
+      .catch(() => {});
+    const placedPdf = await page.evaluate((c) => {
+      const X = window.ADDPDF,
+        it = X.S.items[c - 1];
+      const m = it.shapes.filter((s) => s.t === 'image' && s.pdf);
+      return {
+        n: m.length,
+        pages: X.S.items.length,
+        sel: X.selList().length,
+        wide: m.map((s) => Math.round((Math.abs(s.b[0] - s.a[0]) / Math.abs(s.b[1] - s.a[1])) * 100) / 100),
+      };
+    }, cur);
+    const pb = Uint8Array.from(
+      await page.evaluate(
+        async (c) => Array.from(await window.ADDPDF.buildPdf([window.ADDPDF.S.items[c - 1]], new Map(), {})),
+        cur,
+      ),
+    );
+    const pdoc = await PDFDocument.load(pb);
+    let forms = 0,
+      words = 0;
+    pdoc.context.enumerateIndirectObjects().forEach(([, o]) => {
+      if (o instanceof PDFLib.PDFRawStream && o.dict.get(PDFName.of('Subtype')) === PDFName.of('Form')) {
+        forms++;
+        if (/Tj|TJ/.test(Buffer.from(decodePDFRawStream(o).decode()).toString('latin1'))) words++;
+      }
+    });
+    check(
+      'Menu > Insert > PDF: the pages picked are placed on the page on screen as objects, selected, saved in vector with their text',
+      placedPdf.n === 2 &&
+        placedPdf.pages === n1 &&
+        placedPdf.sel === 2 &&
+        placedPdf.wide.every((r) => r === 1.5) &&
+        words >= 2,
+      { placedPdf, forms, words },
     );
     check('no errors on the page', errors.length === 0, errors);
     await ctx.close();

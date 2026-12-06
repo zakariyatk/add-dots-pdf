@@ -343,8 +343,11 @@
       { label: 'Insert', icon: ICON.insert, off: !doc, sub: [
         /* onto the page on screen (js/insert.js); any picture file (js/imgread.js) */
         { label: 'Image…', icon: ICON.image, act: function () { press('insImgHere'); } },
-        /* its pages, after the page on screen (core: Add PDF) */
-        { label: 'PDF…', icon: ICON.pdf, act: function () { press('addPdf'); } }
+        /* its pages placed on the page on screen, as pictures are (js/insert.js) */
+        { label: 'PDF…', icon: ICON.pdf, act: function () { press('insPdfHere'); } },
+        '-',
+        /* its pages as pages, after the page on screen (core: Add PDF) */
+        { label: 'PDF as new pages…', icon: ICON.blank, act: function () { press('addPdf'); } }
       ] },
       '-',
       { label: isDark() ? 'Light interface' : 'Dark interface', icon: ICON.ui, act: toggleUi },

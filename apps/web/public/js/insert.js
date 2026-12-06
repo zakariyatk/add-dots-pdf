@@ -276,6 +276,107 @@
         });
       }, Promise.resolve());
     });
+    /* ---- Menu > Insert > PDF: its pages placed on the page on screen, as
+       pictures are, each an object to move, size, turn and group. The page
+       itself is kept with it (s.pdf: a one-page PDF, upright), so the saved
+       PDF has it in vector, its text still text (packages/engine
+       painters/insert.ts); what the screen shows is the page drawn by pdf.js.
+       More than one page: which ones, picked first (js/pagepick.js). */
+    async function onePagePdf(lib, i) {
+      const out = await PDFLib.PDFDocument.create();
+      const sp = lib.getPage(i);
+      const cb = sp.getCropBox();
+      const rot = (((sp.getRotation().angle || 0) % 360) + 360) % 360;
+      const emb = await out.embedPage(sp, { left: cb.x, bottom: cb.y, right: cb.x + cb.width, top: cb.y + cb.height });
+      const side = rot === 90 || rot === 270;
+      const W = side ? cb.height : cb.width, H = side ? cb.width : cb.height;
+      const pg = out.addPage([W, H]);
+      /* the page turned as a viewer shows it (its /Rotate is clockwise) */
+      const at = { 0: [0, 0, 0], 90: [0, H, -90], 180: [W, H, 180], 270: [W, 0, 90] }[rot] || [0, 0, 0];
+      pg.drawPage(emb, { x: at[0], y: at[1], rotate: PDFLib.degrees(at[2]) });
+      const b64 = await out.saveAsBase64({ dataUri: true });
+      return { url: b64, w: W, h: H };
+    }
+    async function pagePicture(doc, n) {
+      const pg = await doc.getPage(n);
+      const v1 = pg.getViewport({ scale: 1 });
+      const k = Math.min(4, 2000 / Math.max(v1.width, v1.height));
+      const vp = pg.getViewport({ scale: k });
+      const c = document.createElement('canvas');
+      c.width = Math.ceil(vp.width); c.height = Math.ceil(vp.height);
+      /* see-through where the page has nothing, as it saves */
+      await pg.render({ canvasContext: c.getContext('2d'), viewport: vp, background: 'rgba(0,0,0,0)' }).promise;
+      return { url: c.toDataURL('image/png'), w: c.width, h: c.height };
+    }
+    function pdfBox(it, w, h, center) {
+      const v = it.page.view, pw = v[2] - v[0], ph = v[3] - v[1];
+      const k = Math.min(1, (pw * 0.6) / w, (ph * 0.7) / h);
+      const W = w * k, H = h * k;
+      return [[center[0] - W / 2, center[1] - H / 2], [center[0] + W / 2, center[1] + H / 2]];
+    }
+    async function placePdfFiles(files) {
+      const it = currentItem();
+      if (!files.length) return;
+      if (!it) { X.toast('Open a document first, then Insert a PDF', true); return; }
+      const loaded = [];
+      for (const f of files) {
+        try {
+          const bytes = new Uint8Array(await f.arrayBuffer());
+          const doc = await pdfjsLib.getDocument({ data: bytes.slice(0) }).promise;
+          let lib = null;
+          try { lib = await PDFLib.PDFDocument.load(bytes, { ignoreEncryption: true, updateMetadata: false }); } catch (e) { lib = null; }
+          loaded.push({ name: f.name, doc: doc, lib: lib });
+        } catch (e) { X.toast('Could not open ' + f.name, true); }
+      }
+      if (!loaded.length) return;
+      let picks = loaded.map(function () { return [1]; });
+      if (loaded.some(function (L) { return L.doc.numPages > 1; }) && X.pickPdfPages) {
+        picks = await X.pickPdfPages(loaded.map(function (L) { return { name: L.name, doc: L.doc }; }));
+        if (!picks) { loaded.forEach(function (L) { try { L.doc.destroy(); } catch (e) { /* gone */ } }); return; }
+      }
+      const total = picks.reduce(function (n, p) { return n + p.length; }, 0);
+      if (total > 1) X.toast('Placing ' + total + ' pages…', true);
+      const made = [];
+      for (let k = 0; k < loaded.length; k++) {
+        const L = loaded[k];
+        for (const n of picks[k]) {
+          try {
+            const pic = await pagePicture(L.doc, n);
+            let vec = null;
+            try { vec = L.lib ? await onePagePdf(L.lib, n - 1) : null; } catch (e) { vec = null; }
+            /* its size on the page: the page's own, in points, made to fit */
+            const v1 = (await L.doc.getPage(n)).getViewport({ scale: 1 });
+            made.push({ pic: pic, vec: vec, w: v1.width, h: v1.height, name: L.name, n: n });
+          } catch (e) { X.toast('Could not place page ' + n + ' of ' + L.name, true); }
+        }
+        try { L.doc.destroy(); } catch (e) { /* gone */ }
+      }
+      if (!made.length) return;
+      const c = seenMiddle(it);
+      X.snapshot();
+      const idx = [];
+      made.forEach(function (m, k) {
+        const step = 18 * k;
+        const box = pdfBox(it, m.w, m.h, [c[0] + step, c[1] - step]);
+        const s = { t: 'image', id: uid('pdf'), url: m.pic.url, iw: m.pic.w, ih: m.pic.h, a: box[0], b: box[1], c: '#1C1F24', w: 0 };
+        if (m.vec) s.pdf = { url: m.vec.url };
+        it.shapes.push(s);
+        idx.push(it.shapes.length - 1);
+      });
+      X.drawShapes(it); X.drawThumb(it); X.updateMeta();
+      X.setTool('select');
+      if (idx.length > 1 && X.setGroup) X.setGroup(it, idx); else S.sel = { it: it, i: idx[0] };
+      X.drawShapes(it);
+      if (X.syncMarkPop) X.syncMarkPop();
+      X.toast(made.length === 1 ? 'PDF page placed' : made.length + ' PDF pages placed', true);
+    }
+    if ($('insPdfHere')) $('insPdfHere').addEventListener('change', function () {
+      const files = Array.prototype.slice.call(this.files || []); this.value = '';
+      X.closePops(true);
+      placePdfFiles(files).catch(function () { X.toast('Could not place that PDF', true); });
+    });
+    X.placePdfFiles = placePdfFiles;
+
     [$('insImgIn'), $('insImgHere')].forEach(function (fi) { if (fi && window.ADDPDF_IMGREAD) fi.accept = window.ADDPDF_IMGREAD.ACCEPT; });
 
     /* online picture search — Openverse: free, openly-licensed, no sign-in */
