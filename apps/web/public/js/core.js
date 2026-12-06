@@ -1025,6 +1025,21 @@
       if (moved) stage.scrollTo({ top: top + moved, behavior: 'instant' });
     };
   }
+  /* Every page is centred on one middle line (css/app.css .stage). A page
+     that arrives wider than the rest widens the column; once that overflows
+     the window, the line would move right by half the growth. Notes where
+     the line is on screen; the function it returns scrolls it back there.
+     Two pages side by side have no one middle line and are left alone. */
+  function axisHold() {
+    const box = S.items[0] && S.items[0].box;
+    if (!box || !box.isConnected || spreadOn() || trSideBySide()) return function () {};
+    const mid = function () { const r = box.getBoundingClientRect(); return r.left + r.width / 2; };
+    const before = mid();
+    return function () {
+      const moved = mid() - before;
+      if (Math.abs(moved) > 0.5) stage.scrollTo({ left: stage.scrollLeft + moved, behavior: 'instant' });
+    };
+  }
   function flushResizes() {
     resizeRaf = 0;
     const list = Array.from(resizeQ);
@@ -1036,12 +1051,14 @@
        size, and holding the middle instead left the reader pages short. */
     const target = jumpHold && jumpHold.box && jumpHold.box.isConnected ? jumpHold : null;
     const hold = target ? function () { stage.scrollTop = target.box.offsetTop - 14; } : holdMiddle();
+    const holdAxis = axisHold();
     list.forEach(function (it) {
       if (!it.estimated || !it.page || !it.inner || !it.box || !it.box.isConnected) return;
       it.estimated = false;
       sizeItem(it, false);
     });
     hold();
+    holdAxis();
     renderVisible();
   }
 
@@ -1274,8 +1291,19 @@
     /* after a zoom, the pages away from the screen take their new size now:
        keep the page being read where it is */
     const hold = opts && opts.hold ? holdMiddle() : null;
+    /* the pages away from the screen may be the widest: the column they
+       widen keeps its middle line where it is on screen */
+    const holdAxis = hold ? axisHold() : null;
     applySizes();
-    if (hold) hold();
+    if (hold) { hold(); holdAxis(); }
+    /* a fit sizes page 1 to the window: with a wider sheet in the binder the
+       column of pages overflows it, so put the column's middle line, which
+       every page is centred on, in the middle of the window (css/app.css
+       .stage). Two pages side by side keep their own layout. */
+    else if (S.fit && !spreadOn() && !trSideBySide()) {
+      const over = stage.scrollWidth - stage.clientWidth;
+      stage.scrollTo({ left: over > 0 ? over / 2 : 0, behavior: 'instant' });
+    }
     EXT.emit('layout');                  /* the pages' new size: what is drawn to scale over them follows */
     DETAILED.forEach(dropDetail);
     S.items.forEach(function (it) {
@@ -8676,7 +8704,9 @@
      after the page on screen, S.items.length joins them on at the end. The whole
      batch is a single undo step. */
   let merging = false;
-  async function insertPdfs(list, at) {
+  /* opts.choose: the pages of a PDF of more than one page are picked first
+     (js/pagepick.js: Insert PDF); cancelled, nothing is added */
+  async function insertPdfs(list, at, opts) {
     if (merging) { toast('Still adding the last batch — one moment'); return; }
     const files = Array.prototype.slice.call(list || []);
     const pdfs = files.filter(isPdf);
@@ -8704,16 +8734,29 @@
       return;
     }
 
+    let picks = null;
+    if (opts && opts.choose && EXT.pickPdfPages && loaded.some(function (L) { return L.doc.numPages > 1; })) {
+      picks = await EXT.pickPdfPages(loaded.map(function (L) { return { name: L.name, doc: L.doc }; }));
+      if (!picks) {
+        loaded.forEach(function (L) { try { L.doc.destroy(); } catch (e) { /* gone */ } });
+        return;
+      }
+    }
+
     if (at == null) at = S.current;
     at = Math.max(0, Math.min(S.items.length, at));
 
     snapshot();
     const added = [];
-    loaded.forEach(function (L) {
+    loaded.forEach(function (L, k) {
+      const nums = picks ? picks[k] : null;
+      if (nums && !nums.length) return;
       const src = { id: ++srcId, name: L.name, bytes: L.bytes, doc: L.doc };
       S.sources.push(src);
-      for (let i = 1; i <= L.doc.numPages; i++) added.push(newItem(src, i, 0, true));
+      if (nums) nums.forEach(function (i) { added.push(newItem(src, i, 0, true)); });
+      else for (let i = 1; i <= L.doc.numPages; i++) added.push(newItem(src, i, 0, true));
     });
+    if (!added.length) { toast('No pages picked'); return; }
     S.items.splice.apply(S.items, [at, 0].concat(added));
     invalidateSearch();
     await syncAll();
@@ -11216,7 +11259,8 @@
   });
   $('fileAdd').addEventListener('change', function (e) {
     const files = e.target.files;
-    if (files && files.length) insertPdfs(files, addMode === 'end' ? S.items.length : S.current);
+    /* Insert PDF (after the page on screen) asks which pages; Merge adds them all */
+    if (files && files.length) insertPdfs(files, addMode === 'end' ? S.items.length : S.current, { choose: addMode !== 'end' });
     addMode = 'after';
     e.target.value = '';
   });

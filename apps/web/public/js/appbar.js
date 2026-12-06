@@ -42,6 +42,10 @@
       '<circle cx="6" cy="12" r="1.6" fill="currentColor"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/><circle cx="18" cy="12" r="1.6" fill="currentColor"/>' +
       '<circle cx="6" cy="18" r="1.6" fill="currentColor"/><circle cx="12" cy="18" r="1.6" fill="currentColor"/><circle cx="18" cy="18" r="1.6" fill="currentColor"/>'),
     open: ic('<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v1"/><path d="M3 7v11a1 1 0 0 0 1 1h14.5a1 1 0 0 0 1-.8L21.5 11H7.2a1 1 0 0 0-1 .8L4 19"/>'),
+    insert: ic('<rect x="3" y="3" width="18" height="18" rx="2"/><line x1="12" y1="8" x2="12" y2="16"/><line x1="8" y1="12" x2="16" y2="12"/>'),
+    image: ic('<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.8"/><path d="M4 18l5.5-5.5 4 4 2.5-2.5L21 19"/>'),
+    pdf: ic('<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/><path d="M9 13h6M9 16h6"/>'),
+    chev: '<svg class="abchev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>',
     blank: ic('<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/><line x1="12" y1="11" x2="12" y2="17"/><line x1="9" y1="14" x2="15" y2="14"/>'),
     combine: ic('<rect x="3" y="3" width="8" height="10" rx="1"/><rect x="13" y="11" width="8" height="10" rx="1"/><path d="M11 8h4v3"/><polyline points="13 9 15 11 17 9"/>'),
     save: ic('<path d="M5 3h11l4 4v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 1-2z"/><rect x="8" y="3" width="7" height="5"/><rect x="7" y="13" width="10" height="8"/>'),
@@ -197,13 +201,63 @@
 
   function closeMenu() {
     if (!openMenu) return;
+    closeSub();
     openMenu.pop.remove();
     openMenu.btn.setAttribute('aria-expanded', 'false');
     openMenu.btn.classList.remove('on');
     openMenu = null;
   }
 
-  /* items: { label, icon, key, act, off } or '-' for a line */
+  /* one entry of a menu; with `sub`, a submenu that opens out to its right
+     (on hover, a click, or → on the keyboard) */
+  function itemBtn(it) {
+    const b = el('button', 'abitem' + (it.sub ? ' absubt' : ''),
+      (it.icon || '<span class="abnoic"></span>') + '<span class="ablbl">' + esc(it.label) + '</span>' +
+      (it.key ? '<kbd>' + esc(it.key) + '</kbd>' : '') + (it.sub ? ICON.chev : ''));
+    b.type = 'button';
+    b.setAttribute('role', 'menuitem');
+    if (it.off) b.disabled = true;
+    if (it.sub) {
+      b.setAttribute('aria-haspopup', 'menu');
+      b.setAttribute('aria-expanded', 'false');
+      b.addEventListener('mouseenter', function () { openSub(b, it.sub, false); });
+      b.addEventListener('click', function () { openSub(b, it.sub, true); });
+    } else {
+      b.addEventListener('mouseenter', function () { if (openSub.at && b.parentNode !== openSub.at.pop) closeSub(); });
+      b.addEventListener('click', function () { closeMenu(); it.act(); });
+    }
+    return b;
+  }
+  function closeSub() {
+    const o = openSub.at;
+    if (!o) return;
+    o.pop.remove();
+    o.btn.setAttribute('aria-expanded', 'false');
+    o.btn.classList.remove('on');
+    openSub.at = null;
+  }
+  function openSub(btn, items, focus) {
+    if (openSub.at && openSub.at.btn === btn) { if (focus) { const f = openSub.at.pop.querySelector('.abitem:not(:disabled)'); if (f) f.focus(); } return; }
+    closeSub();
+    const pop = el('div', 'abpop absub');
+    pop.setAttribute('role', 'menu');
+    pop.setAttribute('aria-label', btn.textContent);
+    items.forEach(function (it) { pop.appendChild(it === '-' ? el('div', 'absep') : itemBtn(it)); });
+    document.body.appendChild(pop);
+    const r = btn.getBoundingClientRect(), w = pop.offsetWidth, h = pop.offsetHeight;
+    /* out to the right of its menu, or to the left where the window ends */
+    let left = r.right + 2;
+    if (left + w > window.innerWidth - 8) left = Math.max(8, r.left - w - 2);
+    pop.style.left = left + 'px';
+    pop.style.top = Math.max(8, Math.min(r.top - 5, window.innerHeight - h - 8)) + 'px';
+    btn.setAttribute('aria-expanded', 'true');
+    btn.classList.add('on');
+    openSub.at = { pop: pop, btn: btn };
+    if (focus) { const f = pop.querySelector('.abitem:not(:disabled)'); if (f) f.focus({ preventScroll: true }); }
+  }
+  openSub.at = null;
+
+  /* items: { label, icon, key, act, off, sub } or '-' for a line */
   function menu(btn, items, opts) {
     const was = openMenu && openMenu.btn === btn;
     closeMenu();
@@ -219,14 +273,7 @@
       items.forEach(function (it) {
         if (it === '-') { pop.appendChild(el('div', 'absep')); return; }
         if (it.group) { pop.appendChild(el('div', 'abgroup', esc(it.group))); return; }
-        const b = el('button', 'abitem',
-          (it.icon || '<span class="abnoic"></span>') + '<span class="ablbl">' + esc(it.label) + '</span>' +
-          (it.key ? '<kbd>' + esc(it.key) + '</kbd>' : ''));
-        b.type = 'button';
-        b.setAttribute('role', 'menuitem');
-        if (it.off) b.disabled = true;
-        b.addEventListener('click', function () { closeMenu(); it.act(); });
-        pop.appendChild(b);
+        pop.appendChild(itemBtn(it));
       });
     }
     document.body.appendChild(pop);
@@ -245,16 +292,24 @@
   }
 
   document.addEventListener('mousedown', function (e) {
-    if (openMenu && !openMenu.pop.contains(e.target) && !openMenu.btn.contains(e.target)) closeMenu();
+    if (openMenu && !openMenu.pop.contains(e.target) && !openMenu.btn.contains(e.target) &&
+        !(openSub.at && openSub.at.pop.contains(e.target))) closeMenu();
   }, true);
   /* a click in a tab's frame never reaches this page; the window losing focus to it does */
   window.addEventListener('blur', closeMenu);
   window.addEventListener('resize', closeMenu);
   document.addEventListener('keydown', function (e) {
     if (!openMenu) return;
-    if (e.key === 'Escape') { const b = openMenu.btn; closeMenu(); b.focus(); e.preventDefault(); return; }
+    const inSub = !!(openSub.at && openSub.at.pop.contains(document.activeElement));
+    if (e.key === 'Escape' || (e.key === 'ArrowLeft' && inSub)) {
+      if (inSub) { const t = openSub.at.btn; closeSub(); t.focus(); e.preventDefault(); return; }
+      if (e.key === 'Escape') { const b = openMenu.btn; closeMenu(); b.focus(); e.preventDefault(); return; }
+    }
+    if (e.key === 'ArrowRight' && document.activeElement && document.activeElement.classList.contains('absubt')) {
+      document.activeElement.click(); e.preventDefault(); return;
+    }
     if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
-    const items = [].slice.call(openMenu.pop.querySelectorAll('.abitem:not(:disabled), .abapp'));
+    const items = [].slice.call((inSub ? openSub.at.pop : openMenu.pop).querySelectorAll('.abitem:not(:disabled), .abapp'));
     if (!items.length) return;
     const i = items.indexOf(document.activeElement);
     const n = e.key === 'ArrowDown' ? (i + 1) % items.length : (i <= 0 ? items.length - 1 : i - 1);
@@ -284,6 +339,16 @@
       { label: 'Save', icon: ICON.save, key: 'Ctrl+S', off: !doc, act: function () { press('btnQSave'); } },
       { label: 'Save as…', icon: ICON.saveas, off: !doc, act: function () { press('btnSaveAs'); } },
       { label: 'Print…', icon: ICON.print, key: 'Ctrl+P', off: !doc, act: function () { press('btnQPrint'); } },
+      '-',
+      { label: 'Insert', icon: ICON.insert, off: !doc, sub: [
+        /* onto the page on screen (js/insert.js); any picture file (js/imgread.js) */
+        { label: 'Image…', icon: ICON.image, act: function () { press('insImgHere'); } },
+        /* its pages placed on the page on screen, as pictures are (js/insert.js) */
+        { label: 'PDF…', icon: ICON.pdf, act: function () { press('insPdfHere'); } },
+        '-',
+        /* its pages as pages, after the page on screen (core: Add PDF) */
+        { label: 'PDF as new pages…', icon: ICON.blank, act: function () { press('addPdf'); } }
+      ] },
       '-',
       { label: isDark() ? 'Light interface' : 'Dark interface', icon: ICON.ui, act: toggleUi },
       { label: 'Preferences…', icon: ICON.prefs, key: 'Ctrl+,', act: function () { if (X.prefs) X.prefs.open(); } }

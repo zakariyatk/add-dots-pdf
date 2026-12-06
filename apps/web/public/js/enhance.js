@@ -30,7 +30,6 @@
     ];
     const BLANK_COLORS = ['#FFFFFF', '#F5F5F0', '#FDF6E3', '#EAF2FF', '#111214'];
     const BLANK_MAX = 2000;
-    const mm = function (pt) { return Math.round(pt / MM); };
 
     function paintBlankColors() {
       const host = $('blankColors');
@@ -64,24 +63,13 @@
       return on ? on.dataset.c : '#FFFFFF';
     }
 
-    function currentPageSize() {
-      const it = S.items[S.current - 1];
-      if (!it || !it.page) return [612, 792];
-      const v = it.page.view;
-      const w = v[2] - v[0], h = v[3] - v[1];
-      return (it.page.rotate + (it.rot || 0)) % 180 ? [h, w] : [w, h];
-    }
-
-    /* the size list, its first entry the page on screen (none for a new PDF) */
+    /* the size list: the same for a new PDF and for pages added to one */
     function fillSizes() {
-      const cur = currentPageSize();
       $('blankSize').innerHTML =
-        (blankNew ? '' : '<option value="default">Default (' + mm(cur[0]) + 'x' + mm(cur[1]) + ' mm)</option>') +
         SIZES.map(function (z) { return '<option value="' + z[0] + '">' + z[1] + '</option>'; }).join('') +
         '<option value="custom">Custom</option>';
     }
     function sizeMm(v) {
-      if (v === 'default') { const c = currentPageSize(); return [c[0] / MM, c[1] / MM]; }
       const z = SIZES.filter(function (x) { return x[0] === v; })[0];
       return z ? [z[2], z[3]] : null;
     }
@@ -90,8 +78,7 @@
       const wh = sizeMm($('blankSize').value);
       if (!wh) return;
       let w = wh[0], h = wh[1];
-      if ($('blankSize').value === 'default') $('blankOrient').value = w > h ? 'l' : 'p';
-      else if (($('blankOrient').value === 'l') !== (w > h)) { const t = w; w = h; h = t; }
+      if (($('blankOrient').value === 'l') !== (w > h)) { const t = w; w = h; h = t; }
       $('blankW').value = Math.round(w); $('blankH').value = Math.round(h);
     }
     $('blankSize').addEventListener('change', applySize);
@@ -166,16 +153,28 @@
       return true;
     }
 
-    /* ---- New blank PDF (the top bar's Create): the same dialog, without
-       "Insert to"; Create opens the pages made as a document of their own
-       (a tab of its own when one is open) ---- */
+    /* ---- New blank PDF (the top bar's Create) and blank pages added to the
+       open PDF show one and the same dialog: the New Blank PDF one, with no
+       "Insert to". From Create, Create opens the pages made as a document of
+       their own (a tab of its own when one is open); inside a PDF, it puts
+       them after the page on screen. ---- */
     let blankNew = false;
     function blankMode(isNew) {
       blankNew = isNew;
-      $('blankTitle').textContent = isNew ? 'New Blank PDF' : 'Insert Blank Page';
-      $('blankPop').setAttribute('aria-label', isNew ? 'New blank PDF' : 'Insert blank page');
-      $('blankWhereHead').hidden = $('blankWhereBox').hidden = isNew;
-      $('blankGo').textContent = isNew ? 'Create' : 'Confirm';
+      $('blankTitle').textContent = 'New Blank PDF';
+      $('blankPop').setAttribute('aria-label', 'New blank PDF');
+      $('blankWhereHead').hidden = $('blankWhereBox').hidden = true;
+      $('blankGo').textContent = 'Create';
+    }
+    /* the dialog's fields as a new PDF starts them: A4, portrait, one page */
+    function blankDefaults() {
+      paintBlankColors();
+      fillSizes();
+      $('blankSize').value = 'a4';
+      $('blankOrient').value = 'p';
+      applySize();
+      $('blankQty').value = '1';
+      $('blankNote').textContent = '';
     }
     async function newBlankPdf() {
       const wmm = parseFloat($('blankW').value), hmm = parseFloat($('blankH').value);
@@ -197,28 +196,17 @@
     }
     X.openNewPdfDialog = function (anchor) {
       blankMode(true);
-      paintBlankColors();
-      fillSizes();
-      $('blankSize').value = 'a4';
-      $('blankOrient').value = 'p';
-      applySize();
-      $('blankQty').value = '1';
-      $('blankNote').textContent = '';
+      blankDefaults();
       X.openPop ? X.openPop('blankPop', anchor || $('btnOpen')) : ($('blankPop').hidden = false);
     };
 
     X.openBlankPageDialog = function () {
       blankMode(false);
-      paintBlankColors();
-      fillSizes();
-      $('blankSize').value = 'default';
-      applySize();
-      $('blankQty').value = '1';
+      blankDefaults();
       $('blankPages').value = String(S.current || 1);
       $('blankOf').textContent = '/' + S.items.length;
       $('blankPos').value = 'after';
       document.querySelector('input[name="blankWhere"][value="pages"]').checked = true;
-      $('blankNote').textContent = '';
       X.openPop ? X.openPop('blankPop', $('btnAdd')) : ($('blankPop').hidden = false);
     };
     $('btnAdd') && X.registerPop && X.registerPop('blankPop', 'btnAdd');

@@ -1083,7 +1083,7 @@
         if (k >= 0) reg.splice(k + 1, 0, { rail: 'qtPhotoAdd' }, { rail: 'qtPhotoCrop' });
       }
       /* what each bar holds */
-      const BOTH = ['qtMode', 'qtSelect', 'qtEditMove', 'qtRotate', 'qg-view', 'qbtnRulers'];
+      const BOTH = ['qtMode', 'qtSelect', 'qtEditMove', 'qtRotate', 'qtTrace', 'qg-view', 'qbtnRulers'];
       const PHOTO_ONLY = ['qg-pxmarquee', 'qg-pxlasso', 'qg-pxselect', 'qtPhotoAdd', 'qtPhotoCrop'];
       function mark() {
         Array.prototype.forEach.call(rail.children, function (el) {

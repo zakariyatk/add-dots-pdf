@@ -2232,9 +2232,18 @@ try {
       ),
     );
 
-    /* Insert Blank Page: A3 landscape, two before pages 1 and 3, then one at the end */
+    /* blank pages added to the open PDF: the very New Blank PDF dialog (its
+       title, no "Insert to", Create), the pages after the page on screen */
     const n0 = await n();
+    await page.evaluate(() => window.ADDPDF.goTo(3));
+    await page.waitForFunction(() => window.ADDPDF.S.current === 3, null, { timeout: 5000 }).catch(() => {});
     await page.evaluate(() => window.ADDPDF.openBlankPageDialog());
+    const same = await page.evaluate(() => ({
+      title: document.getElementById('blankTitle').textContent,
+      whereHidden: document.getElementById('blankWhereBox').hidden,
+      go: document.getElementById('blankGo').textContent,
+      size: document.getElementById('blankSize').value,
+    }));
     await page.selectOption('#blankSize', 'a3');
     await page.selectOption('#blankOrient', 'l');
     const wh = await page.evaluate(() => [
@@ -2242,32 +2251,22 @@ try {
       document.getElementById('blankH').value,
     ]);
     await page.fill('#blankQty', '2');
-    await page.fill('#blankPages', '1,3');
-    await page.selectOption('#blankPos', 'before');
     await page.click('#blankGo');
     await page
-      .waitForFunction((k) => window.ADDPDF.S.items.length === k + 4, n0, { timeout: 15000 })
+      .waitForFunction((k) => window.ADDPDF.S.items.length === k + 2, n0, { timeout: 15000 })
       .catch(() => {});
     const at = await page.evaluate(() =>
       window.ADDPDF.S.items.map((it, i) => (it.src.synthetic ? i + 1 : 0)).filter(Boolean),
     );
     check(
-      'Insert Blank Page puts A3 landscape pages before pages 1 and 3',
-      wh.join('x') === '420x297' && JSON.stringify(at) === '[1,2,5,6]',
-      { wh, at },
-    );
-    await page.evaluate(() => window.ADDPDF.openBlankPageDialog());
-    await page.check('input[name="blankWhere"][value="end"]');
-    await page.click('#blankGo');
-    await page
-      .waitForFunction((k) => window.ADDPDF.S.items.length === k + 5, n0, { timeout: 15000 })
-      .catch(() => {});
-    check(
-      'and at the end',
-      await page.evaluate(() => {
-        const it = window.ADDPDF.S.items;
-        return !!it[it.length - 1].src.synthetic;
-      }),
+      'Blank pages in an open PDF: the New Blank PDF dialog, A3 landscape pages after the page on screen',
+      same.title === 'New Blank PDF' &&
+        same.whereHidden &&
+        same.go === 'Create' &&
+        same.size === 'a4' &&
+        wh.join('x') === '420x297' &&
+        JSON.stringify(at) === '[4,5]',
+      { same, wh, at },
     );
 
     /* area highlight: a box dragged over the page */
@@ -4640,6 +4639,430 @@ try {
       'Photo: Original gives the picture back as it was placed',
       !orig.ph && !orig.made && orig.url === url0,
       orig.ph,
+    );
+    check('no errors on the page', errors.length === 0, errors);
+    await ctx.close();
+  }
+
+  /* ---- Image Trace (js/trace.js, js/tracecore.js): a picture traced in
+     a worker, live as a setting changes, saved as vector paths (no picture
+     in the file); Expand makes a group of editable paths, one undo step ---- */
+  {
+    const { ctx, page, errors } = await fresh(browser);
+    await open(page, COLUMNS);
+    await page.evaluate(() => {
+      const c = document.createElement('canvas');
+      c.width = 600;
+      c.height = 400;
+      const g = c.getContext('2d');
+      g.fillStyle = '#ffffff';
+      g.fillRect(0, 0, 600, 400);
+      g.fillStyle = '#e2483d';
+      g.beginPath();
+      g.arc(160, 200, 110, 0, 7);
+      g.fill();
+      g.fillStyle = '#ffffff';
+      g.beginPath();
+      g.arc(160, 200, 50, 0, 7);
+      g.fill();
+      g.fillStyle = '#1f4ae0';
+      g.fillRect(330, 90, 220, 220);
+      const it = window.ADDPDF.S.items[0];
+      it.shapes.push({
+        t: 'image',
+        id: 'tr1',
+        url: c.toDataURL('image/png'),
+        a: [100, 450],
+        b: [400, 650],
+        c: '#1C1F24',
+        w: 0,
+      });
+      window.ADDPDF.goTo(1);
+      window.ADDPDF.drawShapes(it);
+    });
+    const ib = await page.locator('.ins-mk image').first().boundingBox();
+    await page.mouse.click(ib.x + ib.width / 2, ib.y + ib.height / 2);
+    await page.evaluate(() => document.getElementById('tabProps').click());
+    await page.waitForTimeout(300);
+    const shown = await page.evaluate(() => ({
+      sec: !document.getElementById('mpTrace').hidden,
+      head: document.querySelector('#ppTrace .pphd') && document.querySelector('#ppTrace .pphd').textContent,
+      presets: [...document.querySelectorAll('#itrStartPreset option')].map((o) => o.textContent),
+    }));
+    const img = () =>
+      page.evaluate(() => {
+        const s = window.ADDPDF.S.items[0].shapes.find((m) => m.t === 'image');
+        return s ? { p: s.trace && s.trace.p, stats: s.trace && s.trace.v && s.trace.v.stats } : null;
+      });
+    /* the trace that comes back for the settings asked, not the one shown till then */
+    const lastV = () =>
+      page.evaluate(() => {
+        const s = window.ADDPDF.S.items[0].shapes.find((m) => m.t === 'image');
+        window.__trV = s && s.trace ? s.trace.v : null;
+      });
+    const traced = (want) =>
+      page
+        .waitForFunction(
+          (w) => {
+            const s = window.ADDPDF.S.items[0].shapes.find((m) => m.t === 'image');
+            return (
+              s &&
+              s.trace &&
+              s.trace.v &&
+              s.trace.v !== window.__trV &&
+              s.trace.p.preset === w.preset &&
+              s.trace.p.mode === w.mode
+            );
+          },
+          want,
+          { timeout: 30000 },
+        )
+        .catch(() => {});
+    const undo0 = await page.evaluate(() => window.ADDPDF.S.undo.length);
+    await lastV();
+    await page.selectOption('#itrStartPreset', 'colors3');
+    /* traced from the button on the bar beside the page */
+    await page.click('#qtTrace');
+    await traced({ preset: 'colors3', mode: 'color' });
+    const t1 = await img();
+    const drawn = await page.evaluate(() => document.querySelectorAll('.trace-mk path').length);
+    /* a preset picked again: traced again, live */
+    await lastV();
+    await page.selectOption('#itrPreset', 'bwLogo');
+    await traced({ preset: 'bwLogo', mode: 'bw' });
+    const t2 = await img();
+    const undo1 = await page.evaluate(() => window.ADDPDF.S.undo.length);
+    check(
+      'Image Trace: a picture selected shows Image Trace with every preset; it traces in Color, and again in Black and White',
+      shown.sec &&
+        shown.head === 'Image Trace' &&
+        [
+          'Auto Color',
+          'High Fidelity Photo',
+          'Low Fidelity Photo',
+          '3 Colors',
+          '6 Colors',
+          '16 Colors',
+          'Shades of Gray',
+          'Black and White Logo',
+          'Sketched Art',
+          'Silhouettes',
+          'Line Art',
+        ].every((n) => shown.presets.includes(n)) &&
+        t1 &&
+        t1.stats &&
+        t1.stats.colors === 3 &&
+        t1.stats.paths >= 3 &&
+        drawn === t1.stats.paths &&
+        t2 &&
+        t2.stats &&
+        t2.stats.colors <= 2 &&
+        undo1 === undo0 + 2,
+      {
+        shown: { sec: shown.sec, head: shown.head, n: shown.presets.length },
+        t1: t1 && t1.stats,
+        t2: t2 && t2.stats,
+        drawn,
+        undo0,
+        undo1,
+      },
+    );
+    /* saved: paths, not pixels */
+    const saved = async () => {
+      const b = Uint8Array.from(
+        await page.evaluate(async () =>
+          Array.from(await window.ADDPDF.buildPdf(window.ADDPDF.S.items, new Map(), {})),
+        ),
+      );
+      const doc = await PDFDocument.load(b);
+      let images = 0;
+      doc.context.enumerateIndirectObjects().forEach(([, o]) => {
+        if (o instanceof PDFLib.PDFRawStream && o.dict.get(PDFName.of('Subtype')) === PDFName.of('Image'))
+          images++;
+      });
+      const pg = doc.getPage(0);
+      const cs = pg.node.Contents();
+      const refs = cs instanceof PDFArray ? cs.asArray() : [pg.node.get(PDFName.of('Contents'))];
+      let ops = '';
+      for (const r of refs) {
+        const st = doc.context.lookup(r);
+        if (st instanceof PDFLib.PDFRawStream)
+          ops += Buffer.from(decodePDFRawStream(st).decode()).toString('latin1');
+      }
+      return { images, curves: (ops.match(/ c\n/g) || []).length };
+    };
+    const pdf1 = await saved();
+    check(
+      'Image Trace: the saved PDF has the trace as vector paths, and no picture',
+      pdf1.images === 0 && pdf1.curves > 10,
+      pdf1,
+    );
+    /* Expand: a group of paths in the picture's place, selected, one undo step */
+    await page.click('#itrExpand');
+    await page.waitForTimeout(400);
+    const ex = await page.evaluate(() => {
+      const X = window.ADDPDF,
+        it = X.S.items[0];
+      const m = it.shapes.filter((s) => s.t === 'pen' || s.t === 'vpath');
+      return {
+        image: it.shapes.some((s) => s.t === 'image'),
+        n: m.length,
+        groups: new Set(m.map((s) => s.grp)).size,
+        allGrouped: m.every((s) => s.grp != null),
+        sel: X.selList().length,
+        undo: X.S.undo.length,
+      };
+    });
+    const pdf2 = await saved();
+    await page.evaluate(() => document.getElementById('btnUndo').click());
+    await page.waitForTimeout(300);
+    const back = await img();
+    check(
+      "Image Trace: Expand makes a selected group of editable paths in the picture's place, saved the same; Undo brings the traced picture back",
+      !ex.image &&
+        ex.n === t2.stats.paths &&
+        ex.groups === 1 &&
+        ex.allGrouped &&
+        ex.sel === ex.n &&
+        ex.undo === undo1 + 1 &&
+        pdf2.images === 0 &&
+        pdf2.curves === pdf1.curves &&
+        back &&
+        back.p &&
+        back.p.preset === 'bwLogo',
+      { ex, pdf2, back: back && back.p && back.p.preset },
+    );
+    check('no errors on the page', errors.length === 0, errors);
+    await ctx.close();
+  }
+
+  /* ---- Menu > Insert (js/appbar.js): a submenu out to the right; Image
+     puts any picture file (js/imgread.js: BMP and TIFF here) on the page on
+     screen, as a PNG the saved PDF holds; PDF puts its pages after the page
+     on screen ---- */
+  {
+    const { ctx, page, errors } = await fresh(browser);
+    await open(page, MIXED);
+    await page.evaluate(() => window.ADDPDF.goTo(2));
+    await page.waitForTimeout(400);
+    const n0 = await page.evaluate(() => window.ADDPDF.S.items.length);
+    /* a 4 x 2 BMP and the same as a TIFF: red left, blue right */
+    const W = 4,
+      H = 2,
+      pix = (x) => (x < 2 ? [220, 40, 30] : [30, 70, 220]);
+    const rowLen = Math.ceil((W * 3) / 4) * 4;
+    const bmp = Buffer.alloc(54 + rowLen * H);
+    bmp.write('BM', 0);
+    bmp.writeUInt32LE(bmp.length, 2);
+    bmp.writeUInt32LE(54, 10);
+    bmp.writeUInt32LE(40, 14);
+    bmp.writeInt32LE(W, 18);
+    bmp.writeInt32LE(H, 22);
+    bmp.writeUInt16LE(1, 26);
+    bmp.writeUInt16LE(24, 28);
+    for (let y = 0; y < H; y++)
+      for (let x = 0; x < W; x++) {
+        const [r, g, b] = pix(x);
+        bmp.set([b, g, r], 54 + y * rowLen + x * 3);
+      }
+    const data = Buffer.from(Array.from({ length: W * H }, (_, i) => pix(i % W)).flat());
+    const tags = [
+      [256, 3, W],
+      [257, 3, H],
+      [258, 3, 8],
+      [259, 3, 1],
+      [262, 3, 2],
+      [273, 4, 0],
+      [277, 3, 3],
+      [278, 3, H],
+      [279, 4, data.length],
+    ];
+    const tif = Buffer.alloc(8 + 2 + tags.length * 12 + 4 + data.length);
+    tif.write('II', 0);
+    tif.writeUInt16LE(42, 2);
+    tif.writeUInt32LE(8, 4);
+    tif.writeUInt16LE(tags.length, 8);
+    const dataAt = 8 + 2 + tags.length * 12 + 4;
+    tags.forEach(([t, ty, v], i) => {
+      const e = 10 + i * 12;
+      tif.writeUInt16LE(t, e);
+      tif.writeUInt16LE(ty, e + 2);
+      tif.writeUInt32LE(1, e + 4);
+      if (ty === 3) tif.writeUInt16LE(v, e + 8);
+      else tif.writeUInt32LE(t === 273 ? dataAt : v, e + 8);
+    });
+    data.copy(tif, dataAt);
+    const menuTo = async (which) => {
+      await page.click('#abMenu');
+      await page.waitForTimeout(150);
+      await page.hover('.abpop .abitem.absubt');
+      await page.waitForTimeout(200);
+      const sub = await page.evaluate(() => {
+        const a = document.querySelector('.abpop .abitem.absubt').getBoundingClientRect();
+        const p = document.querySelector('.abpop.absub');
+        const r = p && p.getBoundingClientRect();
+        return p
+          ? {
+              items: [...p.querySelectorAll('.abitem')].map((b) => b.textContent),
+              right: r.left >= a.right - 4,
+            }
+          : null;
+      });
+      const [fc] = await Promise.all([
+        page.waitForEvent('filechooser'),
+        page
+          .locator('.abpop.absub .abitem')
+          .filter({ hasText: new RegExp('^' + which.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '$') })
+          .click(),
+      ]);
+      return { sub, fc };
+    };
+    const { sub, fc } = await menuTo('Image…');
+    await fc.setFiles([
+      { name: 'a.bmp', mimeType: 'image/bmp', buffer: bmp },
+      { name: 'b.tif', mimeType: 'image/tiff', buffer: tif },
+    ]);
+    await page
+      .waitForFunction(
+        () => window.ADDPDF.S.items[1].shapes.filter((m) => m.t === 'image').length === 2,
+        null,
+        { timeout: 10000 },
+      )
+      .catch(() => {});
+    const placed = await page.evaluate(() => {
+      const it = window.ADDPDF.S.items[1];
+      return it.shapes
+        .filter((m) => m.t === 'image')
+        .map((m) => ({ png: m.url.startsWith('data:image/png'), iw: m.iw, ih: m.ih }));
+    });
+    const b = Uint8Array.from(
+      await page.evaluate(async () =>
+        Array.from(await window.ADDPDF.buildPdf([window.ADDPDF.S.items[1]], new Map(), {})),
+      ),
+    );
+    const doc = await PDFDocument.load(b);
+    let images = 0;
+    doc.context.enumerateIndirectObjects().forEach(([, o]) => {
+      if (o instanceof PDFLib.PDFRawStream && o.dict.get(PDFName.of('Subtype')) === PDFName.of('Image'))
+        images++;
+    });
+    check(
+      'Menu > Insert: a submenu out to the right with Image, PDF and PDF as new pages; Image puts BMP and TIFF on the page on screen, saved in the PDF',
+      sub &&
+        sub.right &&
+        JSON.stringify(sub.items) === JSON.stringify(['Image…', 'PDF…', 'PDF as new pages…']) &&
+        placed.length === 2 &&
+        placed.every((p) => p.png && p.iw === W && p.ih === H) &&
+        images >= 1,
+      { sub, placed, images },
+    );
+    /* Insert > PDF: a one-page PDF, after page 2 */
+    const one = await PDFDocument.create();
+    one.addPage([300, 200]);
+    const { fc: fc2 } = await menuTo('PDF as new pages…');
+    await fc2.setFiles({
+      name: 'one.pdf',
+      mimeType: 'application/pdf',
+      buffer: Buffer.from(await one.save()),
+    });
+    await page
+      .waitForFunction((n) => window.ADDPDF.S.items.length === n + 1, n0, { timeout: 15000 })
+      .catch(() => {});
+    const after = await page.evaluate(() => window.ADDPDF.S.items.map((it) => it.src && it.src.name));
+    check(
+      'Menu > Insert > PDF as new pages: its pages go in after the page on screen',
+      after.length === n0 + 1 && after[2] === 'one.pdf',
+      {
+        n0,
+        at: after.indexOf('one.pdf'),
+      },
+    );
+    /* a PDF of several pages: which pages, picked first (js/pagepick.js) */
+    const four = await PDFDocument.create();
+    for (let i = 0; i < 4; i++) four.addPage([300, 400]);
+    const { fc: fc3 } = await menuTo('PDF as new pages…');
+    await fc3.setFiles({
+      name: 'four.pdf',
+      mimeType: 'application/pdf',
+      buffer: Buffer.from(await four.save()),
+    });
+    await page.waitForSelector('#pagePickDlg:not([hidden])', { timeout: 10000 }).catch(() => {});
+    const asked = await page.evaluate(() => document.querySelectorAll('#pagePickDlg .ppkpg.on').length);
+    await page.fill('#pagePickDlg .ppkrange', '1, 3-4');
+    await page.click('#pagePickDlg .ppkpg[data-n="4"]');
+    const btn = await page.textContent('#ppkGo');
+    await page.click('#ppkGo');
+    await page
+      .waitForFunction((n) => window.ADDPDF.S.items.length === n + 3, n0, { timeout: 15000 })
+      .catch(() => {});
+    const got = await page.evaluate(() =>
+      window.ADDPDF.S.items.filter((it) => it.src && it.src.name === 'four.pdf').map((it) => it.num),
+    );
+    check(
+      'Menu > Insert > PDF as new pages, of several: its pages to pick, all to start; typed and clicked, only those go in',
+      asked === 4 && btn === 'Insert 2 pages' && JSON.stringify(got) === JSON.stringify([1, 3]),
+      { asked, btn, got },
+    );
+    /* Insert > PDF: two of its pages placed on the page on screen, as
+       pictures are, selected together; saved as those pages in vector */
+    const n1 = await page.evaluate(() => window.ADDPDF.S.items.length);
+    const cur = await page.evaluate(() => window.ADDPDF.S.current);
+    const twoText = await PDFDocument.create();
+    const hf = await twoText.embedFont(StandardFonts.Helvetica);
+    for (let i = 1; i <= 3; i++)
+      twoText.addPage([300, 200]).drawText('Placed ' + i, { x: 20, y: 90, size: 28, font: hf });
+    const { fc: fc4 } = await menuTo('PDF…');
+    await fc4.setFiles({
+      name: 'three.pdf',
+      mimeType: 'application/pdf',
+      buffer: Buffer.from(await twoText.save()),
+    });
+    await page.waitForSelector('#pagePickDlg:not([hidden])', { timeout: 10000 }).catch(() => {});
+    await page.fill('#pagePickDlg .ppkrange', '1, 3');
+    await page.click('#ppkGo');
+    await page
+      .waitForFunction(
+        (c) => window.ADDPDF.S.items[c - 1].shapes.filter((m) => m.t === 'image' && m.pdf).length === 2,
+        cur,
+        {
+          timeout: 15000,
+        },
+      )
+      .catch(() => {});
+    const placedPdf = await page.evaluate((c) => {
+      const X = window.ADDPDF,
+        it = X.S.items[c - 1];
+      const m = it.shapes.filter((s) => s.t === 'image' && s.pdf);
+      return {
+        n: m.length,
+        pages: X.S.items.length,
+        sel: X.selList().length,
+        wide: m.map((s) => Math.round((Math.abs(s.b[0] - s.a[0]) / Math.abs(s.b[1] - s.a[1])) * 100) / 100),
+      };
+    }, cur);
+    const pb = Uint8Array.from(
+      await page.evaluate(
+        async (c) => Array.from(await window.ADDPDF.buildPdf([window.ADDPDF.S.items[c - 1]], new Map(), {})),
+        cur,
+      ),
+    );
+    const pdoc = await PDFDocument.load(pb);
+    let forms = 0,
+      words = 0;
+    pdoc.context.enumerateIndirectObjects().forEach(([, o]) => {
+      if (o instanceof PDFLib.PDFRawStream && o.dict.get(PDFName.of('Subtype')) === PDFName.of('Form')) {
+        forms++;
+        if (/Tj|TJ/.test(Buffer.from(decodePDFRawStream(o).decode()).toString('latin1'))) words++;
+      }
+    });
+    check(
+      'Menu > Insert > PDF: the pages picked are placed on the page on screen as objects, selected, saved in vector with their text',
+      placedPdf.n === 2 &&
+        placedPdf.pages === n1 &&
+        placedPdf.sel === 2 &&
+        placedPdf.wide.every((r) => r === 1.5) &&
+        words >= 2,
+      { placedPdf, forms, words },
     );
     check('no errors on the page', errors.length === 0, errors);
     await ctx.close();

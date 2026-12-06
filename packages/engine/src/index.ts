@@ -28,6 +28,7 @@ export * from './pagefont';
 export * from './painters/vpath';
 export * from './painters/poly';
 export * from './painters/pen';
+export * from './trace';
 export * from './painters/rect';
 export * from './painters/dimension';
 export * from './gradient';

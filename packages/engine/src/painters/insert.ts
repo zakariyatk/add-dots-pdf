@@ -9,6 +9,7 @@ import {
   rgb,
   type PDFDocument,
   type PDFFont,
+  type PDFEmbeddedPage,
   type PDFImage,
 } from 'pdf-lib';
 import { boxOf, rotPt, shapeMid } from '../geometry';
@@ -16,7 +17,10 @@ import type { Mark, PageItem, Pt } from '../model';
 import { hexRgb, type Extra } from '../save';
 import { shOp } from '../style';
 import { drawLine, fitLine, textWidth, type Face } from '../text';
+import { traceMarks, traced } from '../trace';
 import type { Painter } from './common';
+import { penPainters } from './pen';
+import { vpathPainters } from './vpath';
 
 export interface ImageMark extends Mark {
   t: 'image' | 'video' | 'sig' | 'istamp';
@@ -29,6 +33,16 @@ export interface ImageMark extends Mark {
   rend?: string;
   /** image: Photo's settings, kept so the edit stays editable. */
   ph?: Record<string, unknown> | null;
+  /** image: a PDF page placed on the page (apps/web js/insert.js, Menu >
+      Insert > PDF): the page itself as a one-page PDF (data: URL), upright,
+      saved as that page in vector; `url` is how it looks, for the screen. */
+  pdf?: { url: string } | null;
+}
+
+/** A placed PDF page that saves as its own vector page: not turned into
+    pixels by a Photo edit or a trace. */
+export function placedPdf(s: ImageMark): boolean {
+  return s.t === 'image' && !!s.pdf && typeof s.pdf.url === 'string' && !(s.ph && s.rend) && !traced(s);
 }
 
 /** The picture an image mark shows: as edited in Photo, else as placed. */
@@ -88,9 +102,24 @@ async function embedAny(out: PDFDocument, url: string): Promise<PDFImage | null>
 /** Embeds pictures, video posters, and the fonts links and tables need. */
 export async function prepareInsert(out: PDFDocument, items: PageItem[], extra: Extra): Promise<void> {
   const imgs = (extra.insImgs = (extra.insImgs as Record<string, PDFImage>) || {});
+  const pdfs = (extra.insPdfs = (extra.insPdfs as Record<string, PDFEmbeddedPage | null>) || {});
   for (const it of items) {
     for (const s of it.shapes) {
       if ((s.t !== 'image' && s.t !== 'video') || !s.url) continue;
+      /* a traced picture saves as its paths: its pixels are not needed */
+      if (traced(s)) continue;
+      /* a placed PDF page: embedded as a page, its vector content kept */
+      if (placedPdf(s as ImageMark)) {
+        const u = (s as ImageMark).pdf!.url;
+        if (pdfs[u] !== undefined) continue;
+        try {
+          const [pg] = await out.embedPdf(u, [0]);
+          pdfs[u] = pg || null;
+        } catch {
+          pdfs[u] = null; /* unreadable: its picture instead, below */
+        }
+        if (pdfs[u]) continue;
+      }
       const pic = picOf(s as ImageMark);
       if (imgs[pic]) continue;
       const img = await embedAny(out, pic);
@@ -139,6 +168,33 @@ function paintBorder(p: Parameters<Painter>[0], s: Mark): void {
 }
 
 const image: Painter = (p, s: ImageMark, ctx) => {
+  /* traced (js/trace.js): its paths, in vector, where the picture was */
+  if (traced(s)) {
+    for (const m of traceMarks(s)) {
+      const paint = m.t === 'vpath' ? vpathPainters.vpath : penPainters.pen;
+      if (paint) paint(p, m, ctx);
+    }
+    paintBorder(p, s);
+    return;
+  }
+  /* a placed PDF page: drawn as that page, in vector */
+  const pdfs = ctx.extra.insPdfs as Record<string, PDFEmbeddedPage | null> | undefined;
+  const pg = placedPdf(s) && pdfs ? pdfs[s.pdf!.url] : null;
+  if (pg) {
+    const bx = boxOf(s),
+      o0 = exportCorner(s);
+    const op = shOp(s);
+    p.drawPage(pg, {
+      x: o0[0],
+      y: o0[1],
+      width: bx.x2 - bx.x1,
+      height: bx.y2 - bx.y1,
+      rotate: degrees(s.r || 0),
+      ...(op < 1 ? { opacity: op } : {}),
+    });
+    paintBorder(p, s);
+    return;
+  }
   const imgs = ctx.extra.insImgs as Record<string, PDFImage> | undefined;
   const img = imgs && imgs[picOf(s)];
   if (img) {
