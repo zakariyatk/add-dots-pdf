@@ -4836,6 +4836,148 @@ try {
     await ctx.close();
   }
 
+  /* ---- Menu > Insert (js/appbar.js): a submenu out to the right; Image
+     puts any picture file (js/imgread.js: BMP and TIFF here) on the page on
+     screen, as a PNG the saved PDF holds; PDF puts its pages after the page
+     on screen ---- */
+  {
+    const { ctx, page, errors } = await fresh(browser);
+    await open(page, MIXED);
+    await page.evaluate(() => window.ADDPDF.goTo(2));
+    await page.waitForTimeout(400);
+    const n0 = await page.evaluate(() => window.ADDPDF.S.items.length);
+    /* a 4 x 2 BMP and the same as a TIFF: red left, blue right */
+    const W = 4,
+      H = 2,
+      pix = (x) => (x < 2 ? [220, 40, 30] : [30, 70, 220]);
+    const rowLen = Math.ceil((W * 3) / 4) * 4;
+    const bmp = Buffer.alloc(54 + rowLen * H);
+    bmp.write('BM', 0);
+    bmp.writeUInt32LE(bmp.length, 2);
+    bmp.writeUInt32LE(54, 10);
+    bmp.writeUInt32LE(40, 14);
+    bmp.writeInt32LE(W, 18);
+    bmp.writeInt32LE(H, 22);
+    bmp.writeUInt16LE(1, 26);
+    bmp.writeUInt16LE(24, 28);
+    for (let y = 0; y < H; y++)
+      for (let x = 0; x < W; x++) {
+        const [r, g, b] = pix(x);
+        bmp.set([b, g, r], 54 + y * rowLen + x * 3);
+      }
+    const data = Buffer.from(Array.from({ length: W * H }, (_, i) => pix(i % W)).flat());
+    const tags = [
+      [256, 3, W],
+      [257, 3, H],
+      [258, 3, 8],
+      [259, 3, 1],
+      [262, 3, 2],
+      [273, 4, 0],
+      [277, 3, 3],
+      [278, 3, H],
+      [279, 4, data.length],
+    ];
+    const tif = Buffer.alloc(8 + 2 + tags.length * 12 + 4 + data.length);
+    tif.write('II', 0);
+    tif.writeUInt16LE(42, 2);
+    tif.writeUInt32LE(8, 4);
+    tif.writeUInt16LE(tags.length, 8);
+    const dataAt = 8 + 2 + tags.length * 12 + 4;
+    tags.forEach(([t, ty, v], i) => {
+      const e = 10 + i * 12;
+      tif.writeUInt16LE(t, e);
+      tif.writeUInt16LE(ty, e + 2);
+      tif.writeUInt32LE(1, e + 4);
+      if (ty === 3) tif.writeUInt16LE(v, e + 8);
+      else tif.writeUInt32LE(t === 273 ? dataAt : v, e + 8);
+    });
+    data.copy(tif, dataAt);
+    const menuTo = async (which) => {
+      await page.click('#abMenu');
+      await page.waitForTimeout(150);
+      await page.hover('.abpop .abitem.absubt');
+      await page.waitForTimeout(200);
+      const sub = await page.evaluate(() => {
+        const a = document.querySelector('.abpop .abitem.absubt').getBoundingClientRect();
+        const p = document.querySelector('.abpop.absub');
+        const r = p && p.getBoundingClientRect();
+        return p
+          ? {
+              items: [...p.querySelectorAll('.abitem')].map((b) => b.textContent),
+              right: r.left >= a.right - 4,
+            }
+          : null;
+      });
+      const [fc] = await Promise.all([
+        page.waitForEvent('filechooser'),
+        page.click(`.abpop.absub .abitem:has-text("${which}")`),
+      ]);
+      return { sub, fc };
+    };
+    const { sub, fc } = await menuTo('Image');
+    await fc.setFiles([
+      { name: 'a.bmp', mimeType: 'image/bmp', buffer: bmp },
+      { name: 'b.tif', mimeType: 'image/tiff', buffer: tif },
+    ]);
+    await page
+      .waitForFunction(
+        () => window.ADDPDF.S.items[1].shapes.filter((m) => m.t === 'image').length === 2,
+        null,
+        { timeout: 10000 },
+      )
+      .catch(() => {});
+    const placed = await page.evaluate(() => {
+      const it = window.ADDPDF.S.items[1];
+      return it.shapes
+        .filter((m) => m.t === 'image')
+        .map((m) => ({ png: m.url.startsWith('data:image/png'), iw: m.iw, ih: m.ih }));
+    });
+    const b = Uint8Array.from(
+      await page.evaluate(async () =>
+        Array.from(await window.ADDPDF.buildPdf([window.ADDPDF.S.items[1]], new Map(), {})),
+      ),
+    );
+    const doc = await PDFDocument.load(b);
+    let images = 0;
+    doc.context.enumerateIndirectObjects().forEach(([, o]) => {
+      if (o instanceof PDFLib.PDFRawStream && o.dict.get(PDFName.of('Subtype')) === PDFName.of('Image'))
+        images++;
+    });
+    check(
+      'Menu > Insert: a submenu out to the right with Image and PDF; Image puts BMP and TIFF on the page on screen, saved in the PDF',
+      sub &&
+        sub.right &&
+        JSON.stringify(sub.items) === JSON.stringify(['Image…', 'PDF…']) &&
+        placed.length === 2 &&
+        placed.every((p) => p.png && p.iw === W && p.ih === H) &&
+        images >= 1,
+      { sub, placed, images },
+    );
+    /* Insert > PDF: a one-page PDF, after page 2 */
+    const one = await PDFDocument.create();
+    one.addPage([300, 200]);
+    const { fc: fc2 } = await menuTo('PDF');
+    await fc2.setFiles({
+      name: 'one.pdf',
+      mimeType: 'application/pdf',
+      buffer: Buffer.from(await one.save()),
+    });
+    await page
+      .waitForFunction((n) => window.ADDPDF.S.items.length === n + 1, n0, { timeout: 15000 })
+      .catch(() => {});
+    const after = await page.evaluate(() => window.ADDPDF.S.items.map((it) => it.src && it.src.name));
+    check(
+      'Menu > Insert > PDF: its pages go in after the page on screen',
+      after.length === n0 + 1 && after[2] === 'one.pdf',
+      {
+        n0,
+        at: after.indexOf('one.pdf'),
+      },
+    );
+    check('no errors on the page', errors.length === 0, errors);
+    await ctx.close();
+  }
+
   /* ---- pixel selection (js/pxsel.js): Marquee, Lasso and Selection
      flyouts; the Magic Wand and Rectangular Marquee select a photo's
      pixels; Delete takes them away (a setting, undone), Ctrl+J makes a new

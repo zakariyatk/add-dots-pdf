@@ -68,7 +68,10 @@
 
     function uid(prefix) { return prefix + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
 
+    /* any picture file (js/imgread.js): PNG and JPEG as they are, every
+       other kind made a PNG the saved PDF can hold */
     function readImageFile(file) {
+      if (window.ADDPDF_IMGREAD) return window.ADDPDF_IMGREAD.read(file);
       return new Promise(function (resolve, reject) {
         const fr = new FileReader();
         fr.onload = function () {
@@ -237,8 +240,43 @@
       const f = this.files && this.files[0]; this.value = '';
       if (!f) return;
       readImageFile(f).then(function (img) { X.closePops(true); armImage(img.url, img.w, img.h); })
-        .catch(function () { X.toast('Could not read that image'); });
+        .catch(function (err) { X.toast(err && /HEIC|TIFF/.test(err.message) ? err.message : 'Could not read that image'); });
     });
+    /* the middle of the part of the page that is on screen (at a high zoom,
+       the page's own middle can be out of sight), in page points */
+    function seenMiddle(it) {
+      const v = it.page.view;
+      const mid = [v[0] + (v[2] - v[0]) / 2, v[1] + (v[3] - v[1]) / 2];
+      const host = it.inner || it.box;
+      if (!it.vp || !host) return mid;
+      const r = host.getBoundingClientRect();
+      const st = $('stage'), sr = st ? st.getBoundingClientRect() : { left: 0, top: 0, right: innerWidth, bottom: innerHeight };
+      const x1 = Math.max(r.left, sr.left), x2 = Math.min(r.right, sr.right);
+      const y1 = Math.max(r.top, sr.top), y2 = Math.min(r.bottom, sr.bottom);
+      if (x2 - x1 < 20 || y2 - y1 < 20) return mid;
+      return it.vp.convertToPdfPoint((x1 + x2) / 2 - r.left, (y1 + y2) / 2 - r.top);
+    }
+    /* Menu > Insert > Image (js/appbar.js): straight onto the page on screen,
+       in its middle, selected; several pictures, each a little lower and to
+       the right of the one before */
+    if ($('insImgHere')) $('insImgHere').addEventListener('change', function () {
+      const files = Array.prototype.slice.call(this.files || []); this.value = '';
+      const it = currentItem();
+      if (!files.length) return;
+      if (!it) { X.toast('Open a document first, then Insert an image', true); return; }
+      X.closePops(true);
+      files.reduce(function (p, f, k) {
+        return p.then(function () {
+          return readImageFile(f).then(function (img) {
+            const c = seenMiddle(it), step = 18 * k;
+            placeImage(img.url, img.w, img.h, it, [c[0] + step, c[1] - step]);
+          }).catch(function (err) {
+            X.toast((err && /HEIC|TIFF/.test(err.message) ? err.message : 'Could not read ' + f.name), true);
+          });
+        });
+      }, Promise.resolve());
+    });
+    [$('insImgIn'), $('insImgHere')].forEach(function (fi) { if (fi && window.ADDPDF_IMGREAD) fi.accept = window.ADDPDF_IMGREAD.ACCEPT; });
 
     /* online picture search — Openverse: free, openly-licensed, no sign-in */
     let imgSearchTimer = null, imgSearchSeq = 0;

@@ -1425,6 +1425,10 @@
   .abpop .abitem:disabled{opacity:.45;cursor:default}
   .abpop .abitem svg,.abpop .abnoic{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
   .abpop .ablbl{flex:1}
+  /* a submenu: its entry ends in a chevron and stays lit while it is open */
+  .abpop .abitem.absubt.on{background:var(--hover,rgba(255,255,255,.08))}
+  .abpop .abitem svg.abchev{width:14px;height:14px;margin-right:-4px;color:var(--text-dim)}
+  .abpop.absub{min-width:180px;z-index:311}
   .abpop kbd{font:11.5px var(--sans);color:var(--text-dim)}
   .abpop .absep{height:1px;margin:5px 6px;background:var(--line)}
   .abpop .abhead{font-weight:700;font-size:14px;margin-bottom:10px;display:flex;align-items:baseline;justify-content:space-between;gap:10px}
