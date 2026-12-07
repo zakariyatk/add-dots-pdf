@@ -18,6 +18,10 @@ export interface PenMark extends Mark {
   /** Open although its ends meet: a path ended on its own first point, or a
       closed one cut there (js/pen.js). Without it, ends that meet close it. */
   open?: boolean;
+  /** A work path (Photoshop's): drawn with the Pen on the Photo tab to be
+      made a selection of a photo's pixels. Kept with the document, never
+      painted. */
+  wp?: 1 | boolean;
 }
 
 /** A path of at least two segments whose last anchor is its first (and not
@@ -42,7 +46,7 @@ export function penPathData(pts: readonly Pt[], flip = -1, open = false): string
 
 const pen: Painter = (p: PDFPage, s: PenMark) => {
   const pts = s.pts;
-  if (!pts || pts.length < 4) return;
+  if (!pts || pts.length < 4 || s.wp) return;
   const shut = penClosed(pts, !!s.open);
   const d = penPathData(pts, -1, !!s.open);
   const op = shOp(s);

@@ -66,7 +66,22 @@
     const NS = 'http://www.w3.org/2000/svg';
     /* reach, in screen pixels, at any zoom */
     const PX = { anchor: 7, handle: 6, path: 6, close: 9 };
-    const PEN_TOOLS = { pen: 1, vdirect: 1, vconv: 1, vadd: 1, vdel: 1 };
+    const PEN_TOOLS = { pen: 1, vdirect: 1, vconv: 1, vadd: 1, vdel: 1, pathsel: 1 };
+    /* The tools that leave a path being drawn as it is while they are
+       borrowed (Space for the Hand, the Zoom tool): the drawing carries on
+       when the Pen comes back, as Photoshop's does */
+    const VIEW_TOOLS = { pan: 1, zoombox: 1 };
+
+    /* Work paths, as Photoshop's. On the Photo tab (js/pxsel.js puts
+       body.photo-ws on) the Pen draws a path that is not a drawing: the
+       mark carries wp, is never painted (on the page it is a hairline
+       while a path tool is in hand; engine painters/pen.ts draws nothing
+       for it), is not picked by Select or listed in Layers, and is made a
+       selection of a photo's pixels with Ctrl+Enter (js/photopath.js). The
+       path tools then only see work paths, and the drawing tools only
+       drawings, so neither workspace edits the other's. */
+    const workMode = function () { return document.body.classList.contains('photo-ws'); };
+    const ownMode = function (s) { return !!s.wp === workMode(); };
 
     const tol = function (px) { return px / Math.max(0.05, S.scale); };
     const pdfOf = function (it, at) { const p = it.vp.convertToPdfPoint(at[0], at[1]); return [p[0], p[1]]; };
@@ -85,8 +100,8 @@
     function penPts(s) { return s.t === 'pen' ? s.pts : asPen(s); }
     const editable = function (s) {
       if (!s || s.hide || s.locked) return false;
-      if (s.t === 'pen') return !!(s.pts && s.pts.length >= 4);
-      if (!LIVE[s.t] || !LIVE_TOOLS[S.tool]) return false;
+      if (s.t === 'pen') return ownMode(s) && !!(s.pts && s.pts.length >= 4);
+      if (workMode() || !LIVE[s.t] || !LIVE_TOOLS[S.tool]) return false;
       const P = asPen(s);
       return !!(P && P.length >= 4);
     };
@@ -156,7 +171,9 @@
         them; with a path just drawn, its last point's. */
     function shownHandles(it) {
       const out = [];
-      if (!sel || sel.it !== it) return out;
+      /* Path Selection works on whole paths: their points show, filled, and
+         no handles, as Photoshop's black arrow shows them */
+      if (!sel || sel.it !== it || S.tool === 'pathsel') return out;
       Object.keys(sel.m).forEach(function (i) {
         const idx = +i, s = it.shapes[idx];
         if (!editable(s)) return;
@@ -260,7 +277,8 @@
     }
     /* after any redraw of the marks, the overlay goes back on top */
     X.afterDraw.push(function (it) {
-      if (PEN_TOOLS[S.tool] && !draw) drawOverlay(it);
+      if (draw) { if (draw.it === it && (S.tool === 'pen' || VIEW_TOOLS[S.tool])) drawingOverlay(it, draw.extra, draw.closing); return; }
+      if (PEN_TOOLS[S.tool]) drawOverlay(it);
     });
 
     /* the marks redrawn once per frame however fast the pointer moves */
@@ -328,6 +346,7 @@
         mark becomes a Pen path in place (its look, layer and place kept) and
         the corner under the pointer is the point to work on. */
     function convertShapeAt(it, p, roundedOnly) {
+      if (workMode()) return null;            /* a work path tool leaves drawings alone */
       for (let i = it.shapes.length - 1; i >= 0; i--) {
         const s = it.shapes[i];
         if (!s || s.hide || s.locked || !(s.t === 'line' || s.t === 'rect' || s.t === 'poly')) continue;
@@ -354,11 +373,65 @@
       return s;
     }
 
+    /** Path Selection (Photoshop's black arrow): a press on a path, any part
+        of it, takes the whole path (Shift adds it or takes it away); a drag
+        moves every path selected, Alt leaving the originals where they
+        were. Answers false off every path. */
+    function pathDown(it, at, e) {
+      flushSoon();
+      const p = pdfOf(it, at);
+      const hit = hitAt(it, p);
+      if (!hit) return false;
+      const idx = hit.idx, s = it.shapes[idx];
+      const n = anchorsOf(s).A.length;
+      const whole = selOn(it, idx).length === n;
+      const m = sel && sel.it === it && (e.shiftKey || whole) ? Object.assign({}, sel.m) : {};
+      if (e.shiftKey && whole) {
+        delete m[idx];
+        setSel(it, m);
+        edit = null;
+        drawOverlay(it);
+        return true;
+      }
+      m[idx] = anchorsOf(s).A.map(function (_, k) { return k; });
+      setSel(it, m);
+      focus = { it: it, idx: idx };
+      edit = { it: it, idx: idx, x: e.clientX, y: e.clientY, moved: false, from: p, kind: 'anchors',
+               k: hit.kind === 'anchor' ? hit.k : 0, dup: !!e.altKey,
+               orig: copy(penPts(s)), open: !!s.open,
+               origAll: Object.keys(sel.m).reduce(function (o, i) {
+                 o[i] = { pts: copy(penPts(it.shapes[+i])), open: !!it.shapes[+i].open }; return o;
+               }, {}) };
+      try { it.capture.setPointerCapture(e.pointerId); } catch (err) { /* a mouse drags without it */ }
+      drawOverlay(it);
+      return true;
+    }
+    /* Alt and a drag with Path Selection: the paths selected copied first,
+       the copies (on top, selected) are what moves */
+    function duplicateForDrag(it, ed) {
+      const m = {}, origAll = {};
+      Object.keys(ed.origAll).sort(function (a, b) { return a - b; }).forEach(function (i) {
+        const src = it.shapes[+i];
+        if (!src) return;
+        const c = JSON.parse(JSON.stringify(src));
+        delete c.grp;
+        it.shapes.push(c);
+        const j = it.shapes.length - 1;
+        m[j] = sel && sel.m[i] ? sel.m[i].slice() : [];
+        origAll[j] = ed.origAll[i];
+        if (+i === ed.idx) ed.idx = j;
+      });
+      ed.origAll = origAll;
+      setSel(it, m);
+      focus = { it: it, idx: ed.idx };
+    }
+
     function editMove(it, at, e) {
       if (!edit || edit.it !== it) return false;
       if (!edit.moved) {
         if (Math.hypot(e.clientX - edit.x, e.clientY - edit.y) < 3) return true;
         if (edit.kind !== 'marquee') X.snapshot();
+        if (edit.dup) duplicateForDrag(it, edit);
         edit.moved = true;
       }
       const ev = { shiftKey: e.shiftKey, altKey: e.altKey, ctrlKey: e.ctrlKey, metaKey: e.metaKey, clientX: e.clientX, clientY: e.clientY };
@@ -374,8 +447,11 @@
         const m = ed.shift && ed.base ? JSON.parse(JSON.stringify(ed.base)) : {};
         it.shapes.forEach(function (s, idx) {
           if (!editable(s)) return;
-          const ks = G.inBox(anchorsOf(s).A, ed.from[0], ed.from[1], p[0], p[1]);
+          const A0 = anchorsOf(s).A;
+          let ks = G.inBox(A0, ed.from[0], ed.from[1], p[0], p[1]);
           if (!ks.length) return;
+          /* Path Selection's box takes every path it touches, whole */
+          if (ed.whole) ks = A0.map(function (_, k) { return k; });
           const was = m[idx] || [];
           ks.forEach(function (k) { if (was.indexOf(k) < 0) was.push(k); });
           m[idx] = was;
@@ -740,7 +816,30 @@
       redraw: drawOverlay,
       curveAt: curveAt,
       selected: function () { return selCount(); },
-      deleteSelected: deleteSelected
+      deleteSelected: deleteSelected,
+      /* for js/photopath.js: work paths made a selection */
+      workMode: workMode,
+      drawing: function () { return !!draw; },
+      /** the path being drawn ended where it is (open), kept as a path */
+      finishDrawing: function () { if (draw) finish(false); },
+      /** The work paths in hand: those with points selected, else the one
+          just drawn or clicked; null with none. { it, idx: [...] } */
+      inHand: function () {
+        if (sel) {
+          const it = sel.it, idx = Object.keys(sel.m).map(Number).filter(function (i) { return editable(it.shapes[i]); });
+          if (idx.length) return { it: it, idx: idx };
+        }
+        if (focus && editable(focus.it.shapes[focus.idx])) return { it: focus.it, idx: [focus.idx] };
+        return null;
+      },
+      /** Put the paths of a page in hand, whole (Path Selection's way). */
+      selectPaths: function (it, idx) {
+        const m = {};
+        idx.forEach(function (i) { if (editable(it.shapes[i])) m[i] = anchorsOf(it.shapes[i]).A.map(function (_, k) { return k; }); });
+        setSel(it, m);
+        focus = idx.length ? { it: it, idx: idx[idx.length - 1] } : null;
+        X.drawShapes(it);
+      }
     };
     function setHover(it, hit) {
       const next = hit ? { it: it, idx: hit.idx, kind: hit.kind, k: hit.k, side: hit.side } : null;
@@ -796,6 +895,8 @@
        whose end is its head) */
     function openEnds(s) {
       if (!s || !JOINABLE[s.t] || s.hide || s.locked) return null;
+      /* a work path carries on only from a work path, a drawing from a drawing */
+      if (s.t === 'pen' ? !ownMode(s) : workMode()) return null;
       if (s.t === 'line') return s.a && s.b ? [s.a, s.b] : null;
       const Q = s.pts;
       if (!Q || Q.length < (s.t === 'pen' ? 4 : 2)) return null;
@@ -827,7 +928,11 @@
       return { fill: null, d: 0 };
     })();
     function saveLook() { try { localStorage.setItem(PREF, JSON.stringify(look)); } catch (e) { /* this session only */ } }
-    function newMark(pts) {
+    /* wp: whether it is a work path, as the path being drawn was begun
+       (the workspace may change before it is ended) */
+    function newMark(pts, wp) {
+      /* on the Photo tab: a work path, with no look of its own */
+      if (wp === undefined ? workMode() : wp) return { t: 'pen', pts: pts, wp: 1, c: '#1C1F24', w: 1 };
       const m = { t: 'pen', pts: pts, c: S.color, w: S.width };
       if (look.fill) m.fill = look.fill;
       if (look.d) m.d = look.d;
@@ -847,9 +952,18 @@
     function paintDraw(extra, closing) {
       const it = draw.it;
       const pts = ghostPts(extra);
-      const ghost = pts.length >= 4 ? Object.assign(newMark(pts), draw.idx != null && it.shapes[draw.idx] ? lookOf(it.shapes[draw.idx]) : {}) : null;
+      const ghost = pts.length >= 4 ? Object.assign(newMark(pts, draw.wp), draw.idx != null && it.shapes[draw.idx] ? lookOf(it.shapes[draw.idx]) : {}) : null;
+      draw.extra = extra || null; draw.closing = !!closing;
       X.drawShapes(it, ghost || undefined);
+      drawingOverlay(it, extra, closing);
+    }
+    /* the path being drawn, its points and its last point's handles, over
+       the page; also put back after a redraw of the page's marks that is
+       not the Pen's own (zoomed, scrolled into view, the Hand let go) */
+    function drawingOverlay(it, extra, closing) {
       if (!it.anno || !it.vp) return;
+      Array.prototype.slice.call(it.anno.querySelectorAll(':scope > .penov')).forEach(function (n) { n.remove(); });
+      const pts = ghostPts(extra);
       const vp = it.vp, v = function (q) { return vp.convertToViewportPoint(q[0], q[1]); };
       const g = el('g', {}, 'penov');
       const A = draw.A;
@@ -896,7 +1010,7 @@
           /* a Line or Continuous Line carried on is a Pen path now, its look kept */
           becomePen(it, d.idx, d.A, close);
         } else {
-          const m = newMark([]);
+          const m = newMark([], d.wp);
           store(m, d.A, close);
           it.shapes.push(m);
           d.idx = it.shapes.length - 1;
@@ -934,7 +1048,9 @@
     }
 
     X.tools.pen = {
-      colors: true, widths: true,
+      /* a work path has no colour or width of its own (the Photo tab) */
+      get colors() { return !workMode(); },
+      get widths() { return !workMode(); },
       down: function (it, at, e) {
         if (!it.vp || (e && e.button > 0)) return;
         const raw = pdfOf(it, at);
@@ -947,7 +1063,7 @@
           /* an open end: the drawing carries on from it, it becomes the last point */
           const end = !e.altKey ? endAt(it, raw, null) : null;
           if (end) {
-            draw = { it: it, A: anchorsFrom(it.shapes[end.idx], 1 - end.end), idx: end.idx, drag: null, join: null };
+            draw = { it: it, A: anchorsFrom(it.shapes[end.idx], 1 - end.end), idx: end.idx, drag: null, join: null, wp: workMode() };
             focus = null; clearSel();
             $('modeHint').innerHTML = 'Carrying the path on: click for a corner, drag for a curve. Click another open end to join them; <b>Enter</b> ends it.';
             paintDraw();
@@ -961,7 +1077,7 @@
           /* on another path's anchor: a new path starts exactly there */
           const fromAnchor = hit && hit.kind === 'anchor' ? anchorsOf(it.shapes[hit.idx]).A[hit.k].p : null;
           focus = null; clearSel(); hov = null;
-          draw = { it: it, A: [], idx: null, drag: null, join: null, at: fromAnchor ? fromAnchor.slice() : null };
+          draw = { it: it, A: [], idx: null, drag: null, join: null, at: fromAnchor ? fromAnchor.slice() : null, wp: workMode() };
           hintDrawing();
         }
         if (draw.it !== it) { finish(false); return; }
@@ -1098,6 +1214,30 @@
       cancel: function () { X.penEdit.clear(); }
     };
 
+    /* ---------------- Path Selection ---------------- */
+
+    X.tools.pathsel = {
+      down: function (it, at, e) {
+        if (!it.vp || (e && e.button > 0)) return;
+        if (pathDown(it, at, e)) return;
+        /* empty page: a box takes every path it touches; a click lets go */
+        if (!e.shiftKey) { clearSel(); focus = null; drawOverlay(it); }
+        X.penEdit.marquee(it, at, e);
+        if (edit) edit.whole = true;
+      },
+      move: function (it, at, e) {
+        if (!it.vp) return;
+        if (editMove(it, at, e)) return;
+        const hit = hitAt(it, pdfOf(it, at));
+        it.capture.style.cursor = hit ? 'var(--cur-direct-point)' : '';
+        setHover(it, hit);
+      },
+      up: function (it) { editUp(it); },
+      cancel: function () { X.penEdit.clear(); }
+    };
+    X.hints.pathsel = 'Click a path to select the whole of it (<b>Shift</b> adds or takes one away), or drag a box round paths; ' +
+      'drag to move them, <b>Alt</b> drags a copy. <b>Delete</b> removes them; <b>Ctrl+Enter</b> makes them a selection.';
+
     /* ---------------- keys ---------------- */
 
     /* Space while a point is being dragged out moves the point (as in
@@ -1127,6 +1267,8 @@
       }
       /* Join (Ctrl+J), as Illustrator's */
       if (mod && !e.altKey && !e.shiftKey && (e.key === 'j' || e.key === 'J')) {
+        /* on the Photo tab with pixels selected it is Layer via Copy (js/pxsel.js) */
+        if (workMode() && X.pxSel && X.pxSel.has && X.pxSel.has()) return;
         if (pathsInHand()) { stop(); joinPaths(); }
         return;
       }
@@ -1134,6 +1276,13 @@
       if (mod && !e.altKey && !e.shiftKey && e.key === '0') { stop(); if (X.fitPage) X.fitPage(); return; }
       if (mod || e.altKey) return;
       if (e.key === 'p' && !e.shiftKey) { stop(); X.setTool('pen'); return; }
+      /* on the Photo tab A is Path Selection and Shift+A goes between it
+         and Direct Selection, as Photoshop's; elsewhere A is Direct Selection */
+      if (workMode() && (e.key === 'a' || e.key === 'A')) {
+        stop();
+        X.setTool(e.shiftKey ? (S.tool === 'pathsel' ? 'vdirect' : 'pathsel') : (S.tool === 'vdirect' ? 'vdirect' : 'pathsel'));
+        return;
+      }
       if (e.key === 'a' && !e.shiftKey) { stop(); X.setTool('vdirect'); return; }
       if ((e.key === 'C' || e.key === 'c') && e.shiftKey) { stop(); X.setTool('vconv'); return; }
       /* the selected anchors: Delete, the arrow keys, Esc */
@@ -1157,6 +1306,10 @@
     }, true);
 
     X.on('tool', function (t) {
+      /* the Hand (Space held) or Zoom borrowed mid-path: the path waits, and
+         the Pen carries it on when it comes back */
+      if (draw && VIEW_TOOLS[t]) { draw.drag = null; return; }
+      if (t === 'pen' && draw) { paintDraw(draw.extra, draw.closing); paintBar(); return; }
       if (t !== 'pen' && draw) finish(false);
       if (!PEN_TOOLS[t]) X.penEdit.clear();
       else S.items.forEach(function (it) { if (it.anno && (focus || sel)) drawOverlay(it); });
@@ -1238,7 +1391,7 @@
     function paintBar() {
       bar.hidden = !PEN_TOOLS[S.tool];
       if (bar.hidden) return;
-      $('penLook').hidden = S.tool !== 'pen';
+      $('penLook').hidden = S.tool !== 'pen' || workMode();      /* a work path has no look */
       $('penFillChip').className = look.fill ? '' : 'none';
       $('penFillChip').style.background = look.fill || '';
       $('penDash').value = String(look.d);

@@ -323,3 +323,19 @@ body.pxsel-mode .capture { cursor: crosshair }
 body.photo-ws #quickRail > :not(.ph-on) { display: none !important }
 body:not(.photo-ws) #quickRail > .ph-only { display: none !important }
 body.acro .qrail .qtmode { margin-bottom: 4px; border-bottom: 1px solid var(--line); border-radius: 8px 8px 0 0 }
+
+/* ---- work paths on the Photo tab (js/pen.js, js/photopath.js) ----
+   Photoshop's path: a thin line, shown while a path tool is in hand and
+   hidden once the path is made a selection (until a path tool is used) */
+.anno .wpath { display: none; fill: none; stroke: #2D8CFF; stroke-width: 1; pointer-events: none }
+body.photo-ws.path-tool:not(.wpaths-off) .anno .wpath { display: inline }
+.ppbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px }
+.ppbar[hidden] { display: none }
+.ppbar .pxopt { display: inline-flex; align-items: center; gap: 4px; font-size: 12px }
+.ppbar .pxopt input[type=number] { width: 58px; height: 26px; box-sizing: border-box }
+.ppbar .sep { width: 1px; height: 20px; background: var(--line); margin: 0 4px }
+.ppfs { border: 1px solid var(--line); border-radius: 6px; margin: 0 0 10px; padding: 8px 10px; display: flex; flex-direction: column; gap: 6px }
+.ppfs legend { font-size: 12px; padding: 0 4px; opacity: .8 }
+.ppfs .ppfield, .ppfs .ppop { display: flex; align-items: center; gap: 6px; font-size: 13px }
+.ppfs .ppfield .wdin { width: 80px; margin: 0 }
+.ppfs .ppop input:disabled + * , .ppfs .ppop:has(input:disabled) { opacity: .5 }

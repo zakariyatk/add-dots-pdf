@@ -762,6 +762,17 @@
       if (!s.pts || s.pts.length < 4) return g;
       const el = document.createElementNS(SVGNS, 'path');
       el.setAttribute('d', penD(s.pts, vp, s.open));
+      /* a work path (js/pen.js, the Photo tab): never painted, never picked
+         by Select. Its hairline is the stylesheet's alone (.wpath), shown
+         while a path tool is in hand, so a page drawn as a picture (a
+         thumbnail, an export) has nothing of it */
+      if (s.wp) {
+        el.setAttribute('class', 'wpath');
+        el.style.fill = 'none';
+        el.style.pointerEvents = 'none';
+        g.appendChild(el);
+        return g;
+      }
       stroked(el, s, idx, it);
       g.appendChild(el);
       if (penClosed(s)) fillIn(g, el, s, vp);

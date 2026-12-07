@@ -3064,7 +3064,7 @@
   function setGroup(it, idx) {
     idx = idx.filter(function (i, k) {
       const s = it.shapes[i];
-      return s && !NOT_SELECTABLE[s.t] && !s.locked && !s.hide && idx.indexOf(i) === k;
+      return s && !NOT_SELECTABLE[s.t] && !s.wp && !s.locked && !s.hide && idx.indexOf(i) === k;
     });
     if (!idx.length) { S.sel = null; S.multi = null; return; }
     S.sel = { it: it, i: idx[idx.length - 1] };
@@ -4995,7 +4995,7 @@
     let el = target;
     while (el && el.parentNode !== anno) el = el.parentNode;
     const i = el ? markKids(anno).indexOf(el) : -1;
-    if (i < 0 || i >= it.shapes.length || NOT_SELECTABLE[it.shapes[i].t] || it.shapes[i].locked) return null;
+    if (i < 0 || i >= it.shapes.length || NOT_SELECTABLE[it.shapes[i].t] || it.shapes[i].wp || it.shapes[i].locked) return null;
     return { it: it, i: i };
   }
 
