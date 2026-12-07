@@ -442,7 +442,8 @@
       const map = {};
       ensureLayers().forEach(function (l) { map[l.id] = []; });
       it.shapes.forEach(function (s, idx) {
-        if (NOT_SELECTABLE[s.t]) return;
+        /* a work path is the Photo tab's (js/pen.js), not a mark of a layer */
+        if (NOT_SELECTABLE[s.t] || s.wp) return;
         map[layerIdOf(s)].push({ idx: idx, s: s });
       });
       Object.keys(map).forEach(function (k) { map[k].reverse(); });

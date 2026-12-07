@@ -46,6 +46,12 @@
   const KEEP = 'adpdf.pxsel';
   const TOOLS = ['pxrect', 'pxell', 'pxlasso', 'pxpoly', 'pxobj', 'pxquick', 'pxwand'];
   const isPx = function (t) { return TOOLS.indexOf(t) >= 0; };
+  /* the path tools, which on the Photo tab draw and edit work paths that
+     become selections (js/pen.js, js/photopath.js): with one of them in
+     hand the selection shows its ants and answers its keys too */
+  const PATH_TOOLS = { pen: 1, pathsel: 1, vdirect: 1, vconv: 1, vadd: 1, vdel: 1 };
+  const photoWsOn = function () { return document.body.classList.contains('photo-ws'); };
+  const selTool = function (t) { return isPx(t) || (!!PATH_TOOLS[t] && photoWsOn()); };
 
   X.on('ready', function () {
     const S = X.S, $ = X.$, P = window.ADDPHOTO;
@@ -87,7 +93,15 @@
        box, its turn on the page, and its crop, turn and flip (photo.js
        render draws it the other way round) */
     function toSrc(it, s, W, H, pt) {
-      let p = it.vp.convertToPdfPoint(pt[0], pt[1]);
+      return toSrcPdf(s, W, H, it.vp.convertToPdfPoint(pt[0], pt[1]));
+    }
+    /* the same from a point on the page in PDF points. Every step (the
+       box's turn, its fractions, the photo's quarter turns, flips and crop)
+       is affine, so a Bézier curve's control points mapped through it make
+       exactly the curve mapped: a path is taken into the picture's pixels
+       whole, not as a polygon */
+    function toSrcPdf(s, W, H, p0) {
+      let p = [p0[0], p0[1]];
       const b = boxOf(s);
       if (s.r) p = E.rotPt(p, [b.cx, b.cy], -s.r);
       const fx = (p[0] - b.x1) / Math.max(1e-9, b.x2 - b.x1), fy = (b.y2 - p[1]) / Math.max(1e-9, b.y2 - b.y1);
@@ -382,7 +396,7 @@
       return c;
     }
     X.pxAnts = function (s, box) {
-      if (!sel || sel.s !== s || !isPx(S.tool)) return null;
+      if (!sel || sel.s !== s || !selTool(S.tool)) return null;
       const dpr = window.devicePixelRatio || 1;
       const bw = Math.max(2, Math.min(4096, Math.round(box.w * dpr))), bh = Math.max(2, Math.min(4096, Math.round(box.h * dpr)));
       const key = sel.ver + ':' + bw + 'x' + bh + ':' + P.keyOf(s.ph || null);
@@ -408,7 +422,7 @@
       return ants.urls[ants.phase];
     };
     setInterval(function () {
-      if (!sel || !ants.urls || !isPx(S.tool)) return;
+      if (!sel || !ants.urls || !selTool(S.tool)) return;
       ants.phase = 1 - ants.phase;
       document.querySelectorAll('image.pxants').forEach(function (im) {
         im.setAttribute('href', ants.urls[ants.phase]);
@@ -998,7 +1012,7 @@
     });
 
     window.addEventListener('keydown', function (e) {
-      if (!isPx(S.tool) || S.editing || !S.items.length) return;
+      if (!selTool(S.tool) || S.editing || !S.items.length) return;
       if (e.target.matches && e.target.matches('input,textarea,select,[contenteditable],[contenteditable] *')) return;
       const mod = e.ctrlKey || e.metaKey, k = e.key.toLowerCase();
       let act = null;
@@ -1083,8 +1097,9 @@
         if (k >= 0) reg.splice(k + 1, 0, { rail: 'qtPhotoAdd' }, { rail: 'qtPhotoCrop' });
       }
       /* what each bar holds */
-      const BOTH = ['qtMode', 'qtSelect', 'qtEditMove', 'qtRotate', 'qtTrace', 'qg-view', 'qbtnRulers'];
-      const PHOTO_ONLY = ['qg-pxmarquee', 'qg-pxlasso', 'qg-pxselect', 'qtPhotoAdd', 'qtPhotoCrop'];
+      /* the Pen's flyout on both: on the Photo tab it draws work paths (js/pen.js, js/photopath.js) */
+      const BOTH = ['qtMode', 'qtSelect', 'qtEditMove', 'qtRotate', 'qtTrace', 'qg-pen', 'qg-view', 'qbtnRulers'];
+      const PHOTO_ONLY = ['qg-pxmarquee', 'qg-pxlasso', 'qg-pxselect', 'qtPhotoAdd', 'qtPhotoCrop', 'qg-pxpath'];
       function mark() {
         Array.prototype.forEach.call(rail.children, function (el) {
           const id = el.id || '';
@@ -1107,8 +1122,10 @@
         /* a tool of the other bar is put down for Select */
         const t = S.tool;
         const photoTool = isPx(t) || t === 'select' || t === 'pan' || t === 'zoombox';
+        /* a path tool is put down too: what it draws (a work path or a
+           drawing) depends on the bar it was picked up from (js/pen.js) */
         if (on && !photoTool) X.setTool('select');
-        if (!on && isPx(t)) X.setTool('select');
+        if (!on && (isPx(t) || PATH_TOOLS[t])) X.setTool('select');
         if (X.toolGroups) X.toolGroups.close();
       }
       new MutationObserver(setWs).observe(panPhoto, { attributes: true, attributeFilter: ['hidden'] });
@@ -1118,7 +1135,236 @@
       setWs();
     }
 
+    /* ---------------- a path made a selection (Ctrl+Enter) ----------------
+       Work paths (js/pen.js) into the selection, as Photoshop's Make
+       Selection: the photo under them, its pixels inside the paths. Each
+       path's control points are mapped into the picture's own pixels (an
+       affine map, so the curves are the paths' exactly) and filled there by
+       the canvas, anti-aliased unless asked not to be: a soft edge one pixel
+       wide, kept as how much each edge pixel is selected. An open path is
+       closed by a straight line from its end to its start, as Photoshop
+       closes it; several paths are added together. Feather softens the
+       edge over that many of the photo's pixels. The selection, not the
+       paths: they stay as they were. */
+    function photoForPaths(it, paths) {
+      let x1 = Infinity, y1 = Infinity, x2 = -Infinity, y2 = -Infinity;
+      paths.forEach(function (P) {
+        P.pts.forEach(function (q) { x1 = Math.min(x1, q[0]); y1 = Math.min(y1, q[1]); x2 = Math.max(x2, q[0]); y2 = Math.max(y2, q[1]); });
+      });
+      const c = [(x1 + x2) / 2, (y1 + y2) / 2];
+      const photos = it.shapes.filter(isPhoto).reverse();         /* top of the stack first */
+      const inside = function (s0, p) {
+        const b = boxOf(s0), q = s0.r ? E.rotPt(p, [b.cx, b.cy], -s0.r) : p;
+        return q[0] >= b.x1 && q[0] <= b.x2 && q[1] >= b.y1 && q[1] <= b.y2;
+      };
+      /* the photo selected in already, while the paths are over it */
+      if (sel && sel.it === it && photos.indexOf(sel.s) >= 0) {
+        const b = boxOf(sel.s);
+        if (x2 >= b.x1 - 1 && x1 <= b.x2 + 1 && y2 >= b.y1 - 1 && y1 <= b.y2 + 1 && !sel.s.r) return sel.s;
+        if (sel.s.r && inside(sel.s, c)) return sel.s;
+      }
+      const atC = photos.filter(function (s0) { return inside(s0, c); })[0];
+      if (atC) return atC;
+      /* else the one the paths cover most of */
+      let best = null, bestA = 0;
+      photos.forEach(function (s0) {
+        const b = boxOf(s0);
+        const w = Math.min(x2, b.x2) - Math.max(x1, b.x1), h = Math.min(y2, b.y2) - Math.max(y1, b.y1);
+        if (w > 0 && h > 0 && w * h > bestA) { bestA = w * h; best = s0; }
+      });
+      return best;
+    }
+    /* paths (anchor, out, in, anchor … in the picture's pixels) filled */
+    function pathRegion(srcPaths, W, H, aa) {
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+      srcPaths.forEach(function (P) {
+        P.forEach(function (q) { x0 = Math.min(x0, q[0]); y0 = Math.min(y0, q[1]); x1 = Math.max(x1, q[0]); y1 = Math.max(y1, q[1]); });
+      });
+      /* a curve lies within its control points: their box holds it */
+      x0 = Math.max(0, Math.floor(x0) - 1); y0 = Math.max(0, Math.floor(y0) - 1);
+      x1 = Math.min(W, Math.ceil(x1) + 1); y1 = Math.min(H, Math.ceil(y1) + 1);
+      const w = x1 - x0, h = y1 - y0;
+      if (w < 1 || h < 1) return null;
+      const c = document.createElement('canvas');
+      c.width = w; c.height = h;
+      const g2 = c.getContext('2d', { willReadFrequently: true });
+      g2.fillStyle = '#fff';
+      srcPaths.forEach(function (P) {
+        if (P.length < 4) return;
+        /* each path filled on its own: overlapping paths add, whichever
+           way round they were drawn (Photoshop's Combine) */
+        g2.beginPath();
+        g2.moveTo(P[0][0] - x0, P[0][1] - y0);
+        for (let i = 1; i + 2 < P.length; i += 3) {
+          g2.bezierCurveTo(P[i][0] - x0, P[i][1] - y0, P[i + 1][0] - x0, P[i + 1][1] - y0, P[i + 2][0] - x0, P[i + 2][1] - y0);
+        }
+        g2.closePath();
+        g2.fill('nonzero');
+      });
+      const a = g2.getImageData(0, 0, w, h).data, d = new Uint8Array(w * h);
+      let any = false;
+      for (let i = 0; i < d.length; i++) {
+        const v = a[i * 4 + 3];
+        d[i] = aa ? v : (v >= 128 ? 255 : 0);
+        if (d[i]) any = true;
+      }
+      return any ? { x0: x0, y0: y0, w: w, h: h, d: d, soft: true } : null;
+    }
+    /** paths: [{ it, pts (PDF points, s.pts' form), open }], all on one page.
+        opts: { how: new | add | sub | int, feather (px), aa (default on), s }.
+        Resolves to how many pixels are selected, or null when no photo is
+        under the paths. */
+    function fromPaths(paths, opts) {
+      opts = opts || {};
+      if (!paths || !paths.length) return Promise.resolve(null);
+      const it = paths[0].it;
+      const s = opts.s || photoForPaths(it, paths);
+      if (!s) return Promise.resolve(null);
+      const how = opts.how || 'new', aa = opts.aa !== false;
+      return picture(s).then(function (pic) {
+        const src = paths.map(function (P) { return P.pts.map(function (q) { return toSrcPdf(s, pic.W, pic.H, q); }); });
+        const reg = feathered(pathRegion(src, pic.W, pic.H, aa), Math.max(0, +opts.feather || 0), pic.W, pic.H);
+        const onIt = sel && sel.s === s;
+        if (how === 'sub' || how === 'int') {
+          /* taking away from, or crossing, a selection there is not */
+          if (!onIt) return 0;
+          if (!reg) { if (how === 'int') dropSel(); return sel ? countOf(sel) : 0; }
+          combine(sel, reg, how);
+          commitSel(sel);
+          return sel ? countOf(sel) : 0;
+        }
+        const tgt = how === 'add' && onIt ? sel : selFor(it, s, pic);
+        if (!reg) { if (how === 'new') dropSel(); return sel ? countOf(sel) : 0; }
+        combine(tgt, reg, tgt === sel && how === 'add' ? 'add' : 'new');
+        commitSel(tgt);
+        return countOf(tgt);
+      });
+    }
+    function countOf(t) { let n = 0; for (let i = 0; i < t.m.length; i++) if (t.m[i] >= 128) n++; return n; }
+
+    /* ---------------- moving the pixels selected ----------------
+       Ctrl and a drag inside the selection, with a selection or path tool
+       (Photoshop's Ctrl borrows its Move tool): the pixels selected are
+       lifted out onto a photo of their own, laid exactly where they were,
+       and follow the pointer; the photo they came from keeps a see-through
+       hole (its own mask, ph.ops, undone like any other edit). Ctrl+Alt
+       leaves them where they were too (a copy moves). The selection then
+       is the moved pixels, floating: a second drag moves them again. One
+       undo takes a move back. */
+    let mv = null, floatS = null, floatVer = -1;
+    function selectedAt(it, pt) {
+      if (!sel || sel.it !== it) return false;
+      const p = toSrc(it, sel.s, sel.W, sel.H, pt);
+      const x = Math.floor(p[0]), y = Math.floor(p[1]);
+      return x >= 0 && y >= 0 && x < sel.W && y < sel.H && sel.m[y * sel.W + x] >= 128;
+    }
+    function moveDown(it, pt, e) {
+      if (!(e.ctrlKey || e.metaKey) || (e.button > 0) || !selectedAt(it, pt)) return false;
+      const s = sel.s, from = it.vp.convertToPdfPoint(pt[0], pt[1]);
+      mv = { it: it, s: s, from: [from[0], from[1]], to: [from[0], from[1]], x: e.clientX, y: e.clientY,
+             dup: !!e.altKey, moved: false, mark: null, done: false };
+      mv.float = s === floatS && sel.ver === floatVer;
+      if (!mv.float) mv.piece = cutOut(sel);
+      try { it.capture.setPointerCapture(e.pointerId); } catch (err) { /* a mouse drags without it */ }
+      return true;
+    }
+    function movePlace(d) {
+      const m = d && d.mark;
+      if (!m) return;
+      const dx = d.to[0] - d.from[0], dy = d.to[1] - d.from[1];
+      m.a = [d.a0[0] + dx, d.a0[1] + dy]; m.b = [d.b0[0] + dx, d.b0[1] + dy];
+      X.drawShapes(d.it);
+    }
+    function moveStart() {
+      const d = mv, it = d.it, s = d.s, t = sel;
+      if (d.float) {
+        X.snapshot();
+        let m = s;
+        if (d.dup) {
+          m = JSON.parse(JSON.stringify(s));
+          m.id = 'img' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+          it.shapes.splice(it.shapes.indexOf(s) + 1, 0, m);
+        }
+        d.mark = m; d.a0 = m.a.slice(); d.b0 = m.b.slice();
+        movePlace(d);
+        return;
+      }
+      d.piece.then(function (piece) {
+        if (mv !== d) return;
+        if (!piece) { mv = null; return; }
+        X.snapshot();
+        const m = placePiece(it, s, piece, it.shapes.indexOf(s) + 1);
+        if (!d.dup) {
+          const ph = copyPh(s.ph);
+          ph.ops = (ph.ops || []).concat([{ k: 'erase', m: maskPng(t) }]);
+          X.photo.apply(s, ph, { noSnap: true });
+        }
+        d.mark = m; d.a0 = m.a.slice(); d.b0 = m.b.slice();
+        movePlace(d);
+        if (d.done) moveFinish(d);
+      });
+    }
+    function moveFinish(d) {
+      if (mv === d) mv = null;
+      const it = d.it, m = d.mark;
+      movePlace(d);
+      X.drawThumb(it); X.updateMeta();
+      if (m === d.s) { ants.key = ''; X.drawShapes(it); floatS = m; floatVer = sel ? sel.ver : -1; return; }
+      /* the selection: the pixels moved, the whole of the new photo */
+      picture(m).then(function (pic) {
+        const tgt = selFor(it, m, pic);
+        for (let i = 0; i < tgt.m.length; i++) tgt.m[i] = pic.data[i * 4 + 3];
+        tgt.any = anyOf(tgt.m); tgt.ver++;
+        commitSel(tgt);
+        floatS = m; floatVer = tgt.ver;
+      });
+    }
+    function moveMove(it, pt, e) {
+      if (!mv || mv.it !== it) return false;
+      if (!mv.moved) {
+        if (Math.hypot(e.clientX - mv.x, e.clientY - mv.y) < 3) return true;
+        mv.moved = true;
+        moveStart();
+      }
+      if (!mv) return true;
+      const p = it.vp.convertToPdfPoint(pt[0], pt[1]);
+      mv.to = [p[0], p[1]];
+      /* Shift keeps the move level, plumb or at 45° */
+      if (e.shiftKey && X.snapLine) mv.to = X.snapLine(mv.from, mv.to);
+      movePlace(mv);
+      return true;
+    }
+    function moveUp(it) {
+      if (!mv || mv.it !== it) return false;
+      const d = mv;
+      if (!d.moved) { mv = null; return true; }
+      d.done = true;
+      if (d.mark) moveFinish(d);
+      return true;
+    }
+    /* every selection tool, and the path tools on the Photo tab, take a
+       Ctrl-drag inside the selection as this move */
+    TOOLS.concat(Object.keys(PATH_TOOLS)).forEach(function (name) {
+      const T0 = X.tools[name];
+      if (!T0) return;
+      const down = T0.down, move = T0.move, up = T0.up;
+      T0.down = function (it, pt, e) {
+        if (selTool(S.tool) && e && moveDown(it, pt, e)) return;
+        return down.apply(this, arguments);
+      };
+      T0.move = function (it, pt, e) {
+        if (moveMove(it, pt, e)) return;
+        return move && move.apply(this, arguments);
+      };
+      T0.up = function (it) {
+        if (moveUp(it)) return;
+        return up && up.apply(this, arguments);
+      };
+    });
+
     X.pxSel = {
+      fromPaths: fromPaths, photoForPaths: photoForPaths,
+      has: function () { return !!sel; },
       get: function () { return sel ? { W: sel.W, H: sel.H, count: sel.m.reduce(function (n, v) { return n + (v >= 128 ? 1 : 0); }, 0),
         soft: sel.m.some(function (v) { return v > 0 && v < 255; }) } : null; },
       run: run, copy: copy, paste: paste, opt: opt, toSrc: toSrc

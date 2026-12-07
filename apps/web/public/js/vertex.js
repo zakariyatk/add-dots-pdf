@@ -244,6 +244,7 @@
       for (let n = 0; n < order.length; n++) {
         const s = it.shapes[order[n]];
         if (!s || s.hide || s.locked || !(PATHABLE[s.t] || s.t === 'pen')) continue;
+        if (s.t === 'pen' ? !!s.wp !== photoWs() : photoWs()) continue;
         const pts = s.t === 'pen' ? s.pts.filter(function (_, i) { return i % 3 === 0; }) : outline(s);
         let best = -1, bd = reach;
         pts.forEach(function (q, k) {
@@ -357,7 +358,9 @@
 
     function tolAt() { return TOL_PX / Math.max(0.05, S.scale); }
     function pdfOf(it, at) { const p = it.vp.convertToPdfPoint(at[0], at[1]); return [p[0], p[1]]; }
-    function editable(s) { return s && PATHABLE[s.t] && !s.hide && !s.locked; }
+    /* on the Photo tab the point tools work on work paths only (js/pen.js) */
+    const photoWs = function () { return document.body.classList.contains('photo-ws'); };
+    function editable(s) { return s && PATHABLE[s.t] && !s.hide && !s.locked && !photoWs(); }
     /** Marks to look through, the one in hand first, then top of the stack down. */
     function order(it) {
       const out = [];

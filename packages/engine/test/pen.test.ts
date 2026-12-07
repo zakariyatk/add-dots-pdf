@@ -53,6 +53,10 @@ describe('painted on a page', () => {
     expect(calls[0]!.o.borderWidth).toBe(0);
     expect(calls[1]!.o.borderColor).toBeDefined();
   });
+  it('paints nothing for a work path (the Photo tab’s, made a selection, never drawn)', () => {
+    expect(paint({ t: 'pen', pts: CLOSED, c: '#000000', w: 1, wp: 1 })).toHaveLength(0);
+    expect(paint({ t: 'pen', pts: CLOSED, c: '#000000', w: 1, fill: '#CFE0FF', wp: 1 })).toHaveLength(0);
+  });
   it('leaves an open path unfilled, and a path of one point unpainted', () => {
     expect(paint({ t: 'pen', pts: S, c: '#000000', w: 1, fill: '#CFE0FF' })).toHaveLength(1);
     expect(paint({ t: 'pen', pts: [[1, 1]], c: '#000000', w: 1 })).toHaveLength(0);

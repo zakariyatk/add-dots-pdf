@@ -5127,7 +5127,7 @@ try {
     check(
       'the Photo tab sits after Draw; its panel lists the photo actions and the pixel tools',
       tab.order.indexOf('Photo') === tab.order.indexOf('Draw') + 1 &&
-        tab.heads.join() === 'Add photo,Selected photos,Select pixels,Selected pixels' &&
+        tab.heads.join() === 'Add photo,Selected photos,Select pixels,Selected pixels,Paths' &&
         tab.tools === 7 &&
         tab.shown,
       tab,
@@ -5149,10 +5149,12 @@ try {
       'two toolbars: the photo tools while the Photo tab is open, the drawing tools anywhere else, switched from the top of the bar',
       photoBar.includes('qg-pxmarquee') &&
         photoBar.includes('qtPhotoAdd') &&
-        !photoBar.includes('qg-pen') &&
+        photoBar.includes('qg-pen') &&
+        photoBar.includes('qg-pxpath') &&
         !photoBar.includes('qg-shapes') &&
         drawBar.includes('qg-pen') &&
         !drawBar.includes('qg-pxmarquee') &&
+        !drawBar.includes('qg-pxpath') &&
         (await page.evaluate(() => document.body.classList.contains('photo-ws'))),
       { photoBar, drawBar },
     );
@@ -5200,6 +5202,223 @@ try {
         Math.abs(made.w - 150) < 2 &&
         Math.abs(made.x - 100) < 1.5,
       { half, made },
+    );
+    check('no errors on the page', errors.length === 0, errors);
+    await ctx.close();
+  }
+
+  /* ---- the Pen on the Photo tab (js/pen.js, js/photopath.js): a work
+     path of curves, closed on its first point, made a selection with
+     Ctrl+Enter exactly along its Béziers, in marching ants; the path kept
+     and never painted; Add, Subtract, Delete, Undo, Ctrl+drag moves the
+     pixels; Path Selection moves the whole path ---- */
+  {
+    const { ctx, page, errors } = await fresh(browser);
+    await open(page, COLUMNS);
+    await page.evaluate(() => {
+      const c = document.createElement('canvas');
+      c.width = 400;
+      c.height = 300;
+      const g = c.getContext('2d');
+      g.fillStyle = '#ffffff';
+      g.fillRect(0, 0, 400, 300);
+      g.fillStyle = '#e2483d';
+      g.beginPath();
+      g.arc(200, 150, 70, 0, 7);
+      g.fill();
+      const it = window.ADDPDF.S.items[0];
+      it.shapes.push({
+        t: 'image',
+        id: 'pp1',
+        url: c.toDataURL('image/png'),
+        a: [100, 400],
+        b: [400, 625],
+        c: '#000',
+        w: 0,
+      });
+      window.ADDPDF.goTo(1);
+      window.ADDPDF.drawShapes(it);
+    });
+    await page.click('#ribPhoto');
+    await page.waitForTimeout(300);
+    const spot = (fx, fy) =>
+      page.evaluate(
+        ([fx, fy]) => {
+          const r = window.ADDPDF.S.items[0].anno.querySelector('.ins-mk image').getBoundingClientRect();
+          return [r.left + fx * r.width, r.top + fy * r.height];
+        },
+        [fx, fy],
+      );
+    const info = () => page.evaluate(() => window.ADDPDF.pxSel.get());
+    await page.keyboard.press('p');
+    /* four points round the disc: two dragged (smooth), two clicked (corners) */
+    const pts = [
+      [0.5, 0.15],
+      [0.8, 0.5],
+      [0.5, 0.85],
+      [0.2, 0.5],
+    ];
+    for (let k = 0; k < pts.length; k++) {
+      const p = await spot(pts[k][0], pts[k][1]);
+      await page.mouse.move(p[0], p[1]);
+      await page.mouse.down();
+      if (k % 2 === 0) await page.mouse.move(p[0] + (k ? -60 : 60), p[1], { steps: 5 });
+      await page.mouse.up();
+    }
+    /* the Hand borrowed with Space mid-path: the path carries on */
+    await page.keyboard.down(' ');
+    await page.keyboard.up(' ');
+    const carried = await page.evaluate(
+      () => window.ADDPDF.penEdit.drawing() && window.ADDPDF.S.tool === 'pen',
+    );
+    const first = await spot(0.5, 0.15);
+    await page.mouse.click(first[0], first[1]);
+    await page.waitForTimeout(200);
+    const path = await page.evaluate(() => {
+      const s = window.ADDPDF.S.items[0].shapes.find((m) => m.t === 'pen');
+      return (
+        s && {
+          wp: s.wp,
+          n: (s.pts.length - 1) / 3,
+          closed: window.ADDPDF.penClosed(s),
+          ws: document.body.classList.contains('photo-ws'),
+        }
+      );
+    });
+    await page.keyboard.press('Control+Enter');
+    await page.waitForTimeout(800);
+    const made = await info();
+    const ants = await page.evaluate(() => document.querySelectorAll('image.pxants').length);
+    /* the same path filled independently, in the photo's own pixels */
+    const exact = await page.evaluate(() => {
+      const s = window.ADDPDF.S.items[0].shapes.find((m) => m.t === 'pen');
+      const c = document.createElement('canvas');
+      c.width = 400;
+      c.height = 300;
+      const g = c.getContext('2d');
+      const P = s.pts.map((q) => [((q[0] - 100) / 300) * 400, ((625 - q[1]) / 225) * 300]);
+      g.beginPath();
+      g.moveTo(P[0][0], P[0][1]);
+      for (let i = 1; i + 2 < P.length; i += 3)
+        g.bezierCurveTo(P[i][0], P[i][1], P[i + 1][0], P[i + 1][1], P[i + 2][0], P[i + 2][1]);
+      g.closePath();
+      g.fill();
+      const a = g.getImageData(0, 0, 400, 300).data;
+      let n = 0;
+      for (let i = 3; i < a.length; i += 4) if (a[i] >= 128) n++;
+      return n;
+    });
+    check(
+      'Photo Pen: a closed curved work path, made a selection with Ctrl+Enter along its exact Béziers, in marching ants',
+      carried &&
+        !!path &&
+        path.wp === 1 &&
+        path.n === 4 &&
+        path.closed &&
+        path.ws &&
+        !!made &&
+        Math.abs(made.count - exact) <= 2 &&
+        made.soft &&
+        ants === 1,
+      { carried, path, made, exact, ants },
+    );
+    await page.keyboard.press('Delete');
+    await page.waitForTimeout(600);
+    const erased = await page.evaluate(
+      () => !!window.ADDPDF.S.items[0].shapes.find((m) => m.id === 'pp1').ph,
+    );
+    await page.keyboard.press('Control+z');
+    await page.waitForTimeout(500);
+    const back = await page.evaluate(() => {
+      const sh = window.ADDPDF.S.items[0].shapes;
+      return !sh.find((m) => m.id === 'pp1').ph && sh.filter((m) => m.t === 'pen' && m.wp).length === 1;
+    });
+    await page.keyboard.press('Control+Shift+I');
+    await page.waitForTimeout(300);
+    const inv = await info();
+    await page.keyboard.press('Control+d');
+    const none = await info();
+    check(
+      'Photo Pen: Delete takes the selected pixels away, Undo brings them back with the path; Inverse; Deselect',
+      erased && back && !!inv && Math.abs(inv.count + made.count - 120000) < 300 && none === null,
+      { erased, back, inv, none },
+    );
+    /* a second path over the left half: subtracted, then added */
+    for (const q of [
+      [0.02, 0.02],
+      [0.5, 0.02],
+      [0.5, 0.98],
+      [0.02, 0.98],
+      [0.02, 0.02],
+    ]) {
+      const p = await spot(q[0], q[1]);
+      await page.mouse.click(p[0], p[1]);
+    }
+    await page.waitForTimeout(200);
+    await page.evaluate(() => {
+      const it = window.ADDPDF.S.items[0];
+      window.ADDPDF.penEdit.selectPaths(it, [it.shapes.findIndex((m) => m.t === 'pen')]);
+    });
+    await page.keyboard.press('Control+Enter');
+    await page.waitForTimeout(400);
+    await page.evaluate(() => {
+      const it = window.ADDPDF.S.items[0];
+      window.ADDPDF.penEdit.selectPaths(it, [it.shapes.length - 1]);
+    });
+    await page.keyboard.press('Control+Alt+Enter');
+    await page.waitForTimeout(400);
+    const sub = await info();
+    check(
+      'Photo Pen: Ctrl+Alt+Enter takes a second path away from the selection',
+      !!sub && Math.abs(sub.count - made.count / 2) < 300,
+      { sub, whole: made.count },
+    );
+    /* Ctrl+drag inside the selection moves the pixels; one undo puts them back */
+    const a = await spot(0.65, 0.5),
+      b = await spot(0.4, 0.8);
+    await page.keyboard.down('Control');
+    await page.mouse.move(a[0], a[1]);
+    await page.mouse.down();
+    await page.mouse.move(b[0], b[1], { steps: 8 });
+    await page.mouse.up();
+    await page.keyboard.up('Control');
+    await page.waitForTimeout(1000);
+    const moved = await page.evaluate(() => {
+      const sh = window.ADDPDF.S.items[0].shapes.filter((m) => m.t === 'image');
+      return { n: sh.length, holed: !!sh[0].ph, below: sh.length === 2 && sh[1].a[1] < 400 };
+    });
+    await page.keyboard.press('Control+z');
+    await page.waitForTimeout(500);
+    const unmoved = await page.evaluate(
+      () => window.ADDPDF.S.items[0].shapes.filter((m) => m.t === 'image').length,
+    );
+    /* Path Selection (A) drags the whole path; Select never picks it; the saved page draws none of it */
+    await page.keyboard.press('a');
+    const p0 = await page.evaluate(
+      () => window.ADDPDF.S.items[0].shapes.find((m) => m.t === 'pen').pts[0][0],
+    );
+    const on = await spot(0.8, 0.5);
+    await page.mouse.move(on[0], on[1]);
+    await page.mouse.down();
+    await page.mouse.move(on[0] + 30, on[1], { steps: 5 });
+    await page.mouse.up();
+    const p1 = await page.evaluate(
+      () => window.ADDPDF.S.items[0].shapes.find((m) => m.t === 'pen').pts[0][0],
+    );
+    const picked = await page.evaluate(() => {
+      const X = window.ADDPDF,
+        it = X.S.items[0];
+      X.setTool('select');
+      X.setGroup(
+        it,
+        it.shapes.map((_, i) => i),
+      );
+      return X.selList().some((i) => it.shapes[i].t === 'pen');
+    });
+    check(
+      'Photo Pen: Ctrl+drag moves the selected pixels, undone in one step; Path Selection moves the whole path; Select never picks a work path',
+      moved.n === 2 && moved.holed && moved.below && unmoved === 1 && p1 - p0 > 5 && !picked,
+      { moved, unmoved, p0, p1, picked },
     );
     check('no errors on the page', errors.length === 0, errors);
     await ctx.close();
