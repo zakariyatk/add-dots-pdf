@@ -2651,7 +2651,14 @@ try {
         (!printed.viewer || (printed.called && /application\/pdf/.test(printed.pdf))),
       { dlg, printed },
     );
-    check('no errors on the page', errors.length === 0, errors);
+    /* the frame's PDF is shown by Chrome's own built-in viewer, not our
+       scripts; it probes navigator.serviceWorker, and Playwright's
+       service-worker block (set in fresh()) denies that, the same quirk
+       filtered near line 3800 */
+    const realErrors = errors.filter(
+      (e) => !/Access to service workers is denied in this document origin/.test(e),
+    );
+    check('no errors on the page', realErrors.length === 0, errors);
     await ctx.close();
   }
 
