@@ -47,13 +47,22 @@ let page = null;
 let reconnects = 0;
 
 /* the app's WebView, and a page to drive in it. Connecting can hang on a
-   WebView that is still starting: once more, then fail */
+   WebView that is still starting: a CI runner under load can take well over
+   a minute just to expose the debug socket, even though the app itself is
+   already up (its own console lines show it booted) — so this keeps trying
+   for a few minutes rather than giving up after one retry. */
 async function connect() {
   const open = async (ms) => within((await device.webView({ pkg: PKG }, { timeout: ms })).page(), 30000);
-  return open(60000).catch(async () => {
-    await sleep(2000);
-    return open(30000);
-  });
+  let lastErr;
+  for (let i = 0; i < 4; i++) {
+    if (i) await sleep(2000);
+    try {
+      return await open(60000);
+    } catch (e) {
+      lastErr = e;
+    }
+  }
+  throw lastErr;
 }
 
 /* a promise that gives up after ms */
