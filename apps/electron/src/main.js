@@ -453,7 +453,9 @@ const PAPER_MATCH = {
   folio: ['otherfoliofolio', 'folio'],
 };
 function matchPaperId(name) {
-  const s = String(name || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  const s = String(name || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, '');
   if (!s) return null;
   for (const id of Object.keys(PAPER_MATCH)) {
     if (PAPER_MATCH[id].some((k) => s.indexOf(k) >= 0)) return id;
@@ -474,21 +476,39 @@ function runCapture(file, argv) {
    PrintManagement module at all) simply yields nulls here, and the dialog
    falls back to its own fixed paper list, unsynced, rather than guessing. */
 async function printerCapabilities(name) {
-  if (process.platform !== 'win32') return { current: null, currentName: null, supported: null, duplexSupported: null };
-  const ps = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+  if (process.platform !== 'win32')
+    return { current: null, currentName: null, supported: null, duplexSupported: null };
+  const ps = path.join(
+    process.env.SystemRoot || 'C:\\Windows',
+    'System32',
+    'WindowsPowerShell',
+    'v1.0',
+    'powershell.exe',
+  );
   const esc = name.replace(/'/g, "''");
   const script =
     "$ErrorActionPreference='Stop';" +
-    "$cfg=$null; try { $cfg = Get-PrintConfiguration -PrinterName '" + esc + "' } catch {}" +
-    "$caps=$null; try { $caps = (Get-PrintCapabilities -PrinterName '" + esc + "').OuterXml } catch {}" +
-    "[pscustomobject]@{" +
-    "paperSize=$(if($cfg){[string]$cfg.PaperSize}else{$null});" +
-    "duplex=$(if($cfg){[string]$cfg.DuplexingMode}else{$null});" +
-    "caps=$caps" +
-    "} | ConvertTo-Json -Compress -Depth 4";
+    "$cfg=$null; try { $cfg = Get-PrintConfiguration -PrinterName '" +
+    esc +
+    "' } catch {}" +
+    "$caps=$null; try { $caps = (Get-PrintCapabilities -PrinterName '" +
+    esc +
+    "').OuterXml } catch {}" +
+    '[pscustomobject]@{' +
+    'paperSize=$(if($cfg){[string]$cfg.PaperSize}else{$null});' +
+    'duplex=$(if($cfg){[string]$cfg.DuplexingMode}else{$null});' +
+    'caps=$caps' +
+    '} | ConvertTo-Json -Compress -Depth 4';
   let out;
   try {
-    out = await runCapture(ps, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', script]);
+    out = await runCapture(ps, [
+      '-NoProfile',
+      '-NonInteractive',
+      '-ExecutionPolicy',
+      'Bypass',
+      '-Command',
+      script,
+    ]);
   } catch {
     return { current: null, currentName: null, supported: null, duplexSupported: null };
   }
