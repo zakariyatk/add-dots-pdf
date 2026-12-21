@@ -111,6 +111,11 @@
   };
   /* Properties: the printer's own settings, from its driver */
   api.printerProperties = function (printer) { return T.core.invoke('printer_properties', { printer: printer || '' }); };
+  /* the printer's own paper size now set in its driver, which sizes it
+     actually offers (when its driver says), and whether it duplexes —
+     read fresh after Properties closes, so the dialog can fall into step
+     with whatever the driver was just changed to */
+  api.printerCapabilities = function (printer) { return T.core.invoke('printer_capabilities', { printer: printer || '' }); };
 
   /* where: {path}, a file the app opened or saved before, written again
      there without the dialog (Save on an editable PDF, core.js saveDoc) */

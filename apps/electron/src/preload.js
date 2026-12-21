@@ -30,6 +30,7 @@ const COMMANDS = new Set([
   'printers',
   'print_pages',
   'printer_properties',
+  'printer_capabilities',
 ]);
 const EVENTS = new Set(['open-files', 'combine-files']);
 const WINDOW = new Set(['minimize', 'toggleMaximize', 'close', 'setAlwaysOnTop', 'isMaximized']);
