@@ -1714,6 +1714,31 @@
     RW.release(it);
   }
 
+  /* The pages now visible in the stage's own viewport (the editor's scroller,
+     not any dialog over it), each as the fraction of its own on-screen box
+     actually shown — left/top/right/bottom, 0..1, in the page's own rotated,
+     as-shown space (so it.rot and the PDF's own /Rotate are both already
+     folded in, the same way they are for everything drawn on screen). For
+     Print's Current View: which pages are in view, and how much of each. */
+  function visibleRegions() {
+    if (!S.items.length) return [];
+    const sr = stage.getBoundingClientRect();
+    const out = [];
+    S.items.forEach(function (it, i) {
+      if (!it.mounted || !it.wrap) return;
+      const r = it.wrap.getBoundingClientRect();
+      if (!r.width || !r.height) return;
+      const top = Math.max(r.top, sr.top), bottom = Math.min(r.bottom, sr.bottom);
+      const left = Math.max(r.left, sr.left), right = Math.min(r.right, sr.right);
+      if (bottom <= top || right <= left) return;
+      const fracT = (top - r.top) / r.height, fracB = (bottom - r.top) / r.height;
+      const fracL = (left - r.left) / r.width, fracR = (right - r.left) / r.width;
+      if ((fracR - fracL) * (fracB - fracT) < 0.002) return;         /* a sliver, not a view */
+      out.push({ index: i, fracL: fracL, fracT: fracT, fracR: fracR, fracB: fracB });
+    });
+    return out;
+  }
+
   /* which way the reader is going: pages ahead are drawn from further off */
   let lastTop = 0, heading = 1;
   function renderVisible() {
@@ -12287,6 +12312,8 @@
     renderWorker: function () { return RW.state; },
     /* the screen density pages are drawn at (dprNow): for the tests */
     drawDpr: function () { return DPR; },
+    /* for Print's Current View: the pages in the editor's own viewport now */
+    visibleRegions: visibleRegions,
     /* for the performance panel */
     perf: function () {
       return {

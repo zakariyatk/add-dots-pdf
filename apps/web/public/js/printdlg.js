@@ -61,7 +61,7 @@
     /* the document built as it is now (with its marks painted in, or
        without them), loaded for drawing onto sheets; kept while the dialog
        is open, rebuilt when the marks are switched on or off */
-    let src = null;                                   /* { markups, doc, pages, sizes } */
+    let src = null;                                   /* { markups, doc, pages, sizes, bytes } */
     async function source(markups) {
       if (src && src.markups === markups) return src;
       const items = markups ? S.items : S.items.map(function (it) { return Object.assign({}, it, { shapes: [] }); });
@@ -74,16 +74,63 @@
         const quarter = r === 90 || r === 270;
         return { w: quarter ? box.height : box.width, h: quarter ? box.width : box.height, r: r, box: box };
       });
-      src = { markups: markups, doc: doc, pages: pages, sizes: sizes };
+      src = { markups: markups, doc: doc, pages: pages, sizes: sizes, bytes: bytes };
       return src;
     }
 
-    /* the choices as ADDPRINT.plan takes them */
+    /* Current View: a one-off source with one "page" per page now visible in
+       the editor behind this dialog, each cropped to just the part shown —
+       at a fixed, print-worthy resolution, not whatever the screen happens
+       to be zoomed to. Reuses every later stage (planFor/compose/print)
+       unchanged: from here on each cropped view is simply "a page". */
+    async function currentViewSource(markups) {
+      const regions = typeof X.visibleRegions === 'function' ? X.visibleRegions() : [];
+      if (!regions.length) return { error: 'Nothing is visible to print — scroll to the part of the page you want, then try again.' };
+      let list = regions;
+      if (o.subset === 'odd') list = list.filter(function (r) { return (r.index + 1) % 2 === 1; });
+      else if (o.subset === 'even') list = list.filter(function (r) { return (r.index + 1) % 2 === 0; });
+      if (!list.length) return { error: 'No visible page matches that choice' };
+      if (o.reverse) list = list.slice().reverse();
+      const full = await source(markups);
+      const DPI = 300, scale = DPI / 72;
+      const pdfDoc = await window.pdfjsLib.getDocument({ data: full.bytes.slice() }).promise;
+      const sizes = [], images = [];
+      try {
+        for (const r of list) {
+          const page = await pdfDoc.getPage(r.index + 1);
+          /* the viewport is the whole page at print resolution, but a shifted
+             render target draws only the visible crop of it — so a small
+             scrolled-in sliver of a big poster page costs a small canvas,
+             not the whole sheet at 300 dpi */
+          const vp = page.getViewport({ scale: scale });
+          const sx = Math.round(r.fracL * vp.width), sy = Math.round(r.fracT * vp.height);
+          const sw = Math.max(1, Math.round(r.fracR * vp.width) - sx), sh = Math.max(1, Math.round(r.fracB * vp.height) - sy);
+          const crop = document.createElement('canvas');
+          crop.width = sw; crop.height = sh;
+          const g = crop.getContext('2d');
+          g.fillStyle = '#FFFFFF'; g.fillRect(0, 0, sw, sh);
+          await page.render({ canvasContext: g, viewport: vp, transform: [1, 0, 0, 1, -sx, -sy], intent: 'print' }).promise;
+          page.cleanup();
+          const blob = await new Promise(function (res) { crop.toBlob(res, 'image/png'); });
+          images.push(new Uint8Array(await blob.arrayBuffer()));
+          crop.width = crop.height = 0;
+          sizes.push({ w: sw / scale, h: sh / scale, r: 0 });
+        }
+      } finally { pdfDoc.destroy(); }
+      return { markups: markups, images: images, sizes: sizes, view: true };
+    }
+
+    /* the choices as ADDPRINT.plan takes them. Current View's `s` already
+       holds just the cropped views to print, each its own "page" — chosen
+       and ordered (subset/reverse) when it was built — so plan() is simply
+       asked for all of them, in the one Size-based way round. */
     function planFor(o, s) {
       const paper = P.PAPERS.filter(function (p) { return p.id === o.paper; })[0] || P.PAPERS[0];
+      const view = s.view === true;
       return P.plan(s.sizes.map(function (z) { return { w: z.w, h: z.h, r: z.r }; }), {
-        pick: o.pick, current: S.current - 1, range: o.range, subset: o.subset, reverse: o.reverse,
-        mode: o.mode, fit: o.fit, scale: o.scale, byPage: o.byPage, papers: P.PAPERS,
+        pick: view ? 'all' : o.pick, current: S.current - 1, range: o.range,
+        subset: view ? 'all' : o.subset, reverse: view ? false : o.reverse,
+        mode: view ? 'size' : o.mode, fit: o.fit, scale: o.scale, byPage: !view && o.byPage, papers: P.PAPERS,
         tile: o.tile, overlap: o.overlap * MM, largeOnly: o.largeOnly,
         per: o.per, order: o.order, border: o.border,
         side: o.side, binding: o.binding,
@@ -94,19 +141,28 @@
 
     /* Sheets `which` of plan `pl` as a PDF of their own. A cell gives the box
        a page fills on the sheet (from its top left, y down), its quarter turn
-       on top of the page's own, and the part of the sheet it is cut to. */
+       on top of the page's own, and the part of the sheet it is cut to.
+
+       A Current View source (s.images) has no pages to embed — each "page"
+       is already its own cropped picture, at s.sizes[i].w/h points — drawn
+       straight in rather than embedded as a PDF page, as pdf-lib does not
+       carry a drawn image across a second embedding the way it does a page. */
     async function compose(s, pl, which) {
       const out = await L.PDFDocument.create();
       const used = {};
       which.forEach(function (k) { pl.sheets[k].cells.forEach(function (c) { used[c.page] = 1; }); });
       const idx = Object.keys(used).map(Number);
       const emb = {};
-      const embedded = await out.embedPages(idx.map(function (i) { return s.pages[i]; }),
-        idx.map(function (i) {
-          const b = s.sizes[i].box;
-          return { left: b.x, bottom: b.y, right: b.x + b.width, top: b.y + b.height };
-        }));
-      idx.forEach(function (i, n) { emb[i] = embedded[n]; });
+      if (s.images) {
+        for (const i of idx) emb[i] = await out.embedPng(s.images[i]);
+      } else {
+        const embedded = await out.embedPages(idx.map(function (i) { return s.pages[i]; }),
+          idx.map(function (i) {
+            const b = s.sizes[i].box;
+            return { left: b.x, bottom: b.y, right: b.x + b.width, top: b.y + b.height };
+          }));
+        idx.forEach(function (i, n) { emb[i] = embedded[n]; });
+      }
       which.forEach(function (k) {
         const sh = pl.sheets[k];
         const W = sh.w || pl.w, H = sh.h || pl.h;
@@ -115,8 +171,12 @@
           const e = emb[c.page], z = s.sizes[c.page];
           const T = (z.r + (c.rot || 0) * 90) % 360;
           const quarter = T === 90 || T === 270;
-          const sc = c.w / (quarter ? e.height : e.width);
-          const w0 = e.width * sc, h0 = e.height * sc;
+          /* a page embed reports its own width/height in points already; a
+             drawn-in image reports its pixel size instead, so its point size
+             comes from the crop's own sizes entry (always upright, r: 0) */
+          const ew = s.images ? z.w : e.width, eh = s.images ? z.h : e.height;
+          const sc = c.w / (quarter ? eh : ew);
+          const w0 = ew * sc, h0 = eh * sc;
           /* the box, in the PDF's own way up */
           const X0 = c.x, Y0 = H - c.y - c.h;
           let ox = X0, oy = Y0;
@@ -126,7 +186,8 @@
           const cl = c.clip;
           page.pushOperators(L.pushGraphicsState(),
             L.rectangle(cl.x, H - cl.y - cl.h, cl.w, cl.h), L.clip(), L.endPath());
-          page.drawPage(e, { x: ox, y: oy, width: w0, height: h0, rotate: L.degrees(-T) });
+          const opts = { x: ox, y: oy, width: w0, height: h0, rotate: L.degrees(-T) };
+          if (s.images) page.drawImage(e, opts); else page.drawPage(e, opts);
           page.pushOperators(L.popGraphicsState());
           if (c.border) {
             page.drawRectangle({ x: X0, y: Y0, width: c.w, height: c.h, borderColor: L.rgb(0, 0, 0), borderWidth: 0.5 });
@@ -164,10 +225,13 @@
                 '<label><input type="radio" name="prPick" value="range"> Pages</label>' +
                 '<input class="wdin prrange" id="prRange" placeholder="1 - 13" aria-label="Pages to print">' +
               '</div>' +
-              '<details class="prmore"><summary>More Options</summary>' +
-                '<div class="prline"><label class="prrow"><span>Odd or even pages:</span><select class="wdsel" id="prSubset">' +
-                  '<option value="all">All pages in range</option><option value="odd">Odd pages only</option><option value="even">Even pages only</option></select></label>' +
-                '<label class="prchk"><input type="checkbox" id="prReverse"> Reverse pages</label></div>' +
+              '<details class="prmore" open><summary>More Options</summary>' +
+                '<div class="prline">' +
+                  '<label><input type="radio" name="prPick" value="view"> Current view</label>' +
+                  '<label class="prchk"><input type="checkbox" id="prReverse"> Reverse pages</label>' +
+                '</div>' +
+                '<div class="prline"><label class="prrow"><span>Odd or Even Pages:</span><select class="wdsel" id="prSubset">' +
+                  '<option value="all">All pages in range</option><option value="odd">Odd pages only</option><option value="even">Even pages only</option></select></label></div>' +
               '</details>' +
             '</fieldset>' +
             '<fieldset class="prset"><legend>Page Sizing &amp; Handling</legend>' +
@@ -273,7 +337,7 @@
     });
 
     let o = kept();
-    let pl = null, at = 0, drawSeq = 0, was = null, busy = false;
+    let pl = null, planSrc = null, at = 0, drawSeq = 0, was = null, busy = false;
 
     function radios(name, v) {
       box.querySelectorAll('input[name="' + name + '"]').forEach(function (r) { r.checked = r.value === String(v); });
@@ -320,13 +384,20 @@
       o.markups = $('prMarks').value === '1';
     }
     function paintModes() {
+      /* Current View is always one page per sheet, sized like Size's own
+         options — Poster/Multiple/Booklet and paper-by-page-size don't
+         combine with it, so they're turned off rather than left to fail */
+      const view = o.pick === 'view';
+      if (view && o.mode !== 'size') o.mode = 'size';
       box.querySelectorAll('.prmode').forEach(function (b) {
         const on = b.dataset.mode === o.mode;
         b.classList.toggle('on', on); b.setAttribute('aria-selected', on ? 'true' : 'false');
+        b.disabled = view && b.dataset.mode !== 'size';
       });
       box.querySelectorAll('.prpane').forEach(function (p) { p.hidden = p.dataset.pane !== o.mode; });
       $('prRange').disabled = o.pick !== 'range';
       $('prScale').disabled = o.fit !== 'custom';
+      $('prByPage').disabled = view;
     }
 
     function sizeNote(w, h) {
@@ -342,8 +413,11 @@
       paintModes();
       const seq = ++drawSeq;
       let s;
-      try { s = await source(o.markups); } catch (e) { err('The document could not be prepared: ' + String((e && e.message) || e)); return; }
+      try { s = o.pick === 'view' ? await currentViewSource(o.markups) : await source(o.markups); }
+      catch (e) { err('The document could not be prepared: ' + String((e && e.message) || e)); return; }
       if (seq !== drawSeq) return;
+      if (s.error) { err(s.error); clearCanvas(); $('prCount').textContent = ''; return; }
+      planSrc = s;
       pl = planFor(o, s);
       if (pl.error) { err(pl.error); clearCanvas(); $('prCount').textContent = ''; return; }
       err('');
@@ -358,13 +432,13 @@
       g.clearRect(0, 0, c.width, c.height);
     }
     async function drawSheet(seq) {
-      if (!pl || pl.error || !src) return;
+      if (!pl || pl.error || !planSrc) return;
       seq = seq || ++drawSeq;
       const sh = pl.sheets[at], W = sh.w || pl.w, H = sh.h || pl.h;
       $('prCount').textContent = 'Page ' + (at + 1) + ' of ' + pl.sheets.length;
       $('prSizeNote').textContent = sizeNote(W, H);
       $('prPrev').disabled = at <= 0; $('prNext').disabled = at >= pl.sheets.length - 1;
-      const bytes = await compose(src, pl, [at]);
+      const bytes = await compose(planSrc, pl, [at]);
       if (seq !== drawSeq) return;
       const pdf = await window.pdfjsLib.getDocument({ data: bytes }).promise;
       try {
@@ -427,7 +501,7 @@
       busy = true; $('prGo').disabled = true; $('prBusy').hidden = false; $('prBusy').textContent = 'Preparing…';
       try {
         const all = pl.sheets.map(function (_, k) { return k; });
-        const bytes = await compose(src, pl, all);
+        const bytes = await compose(planSrc, pl, all);
         if (desk()) {
           const pics = await sheetPictures(bytes, all.length);
           $('prBusy').textContent = viaSystem ? 'Waiting for the system print dialog…' : 'Sending to the printer…';
@@ -459,7 +533,7 @@
       if (!S.items.length) { X.toast('Open a PDF first'); return; }
       o = kept();
       if (o.pick === 'range') o.pick = 'all';
-      src = null; pl = null; at = 0;
+      src = null; pl = null; planSrc = null; at = 0;
       was = document.activeElement;
       /* printers: the desktop app's own list; a browser picks one itself */
       const sel = $('prPrinter');
@@ -493,12 +567,12 @@
       wrap.hidden = false;
       $('prGo').focus();
       $('prBusy').hidden = false; $('prBusy').textContent = 'Preparing…';
-      try { await replan(); } finally { $('prBusy').hidden = true; }
+      try { await refreshCapabilities(false); await replan(); } finally { $('prBusy').hidden = true; }
     }
     function close() {
       wrap.hidden = true;
       $('prAdvWrap').hidden = true;
-      src = null; pl = null;
+      src = null; pl = null; planSrc = null;
       if (was && was.focus) try { was.focus(); } catch (e) { /* gone */ }
     }
     X.openPrintDialog = open;
@@ -510,13 +584,63 @@
       soon();
     });
 
+    /* ---------------- paper size ↔ printer properties ---------------- */
+
+    function fillPaperOptions(ids) {
+      const sel = $('prPaper'), keep = sel.value;
+      sel.innerHTML = '';
+      P.PAPERS.filter(function (p) { return !ids || ids.indexOf(p.id) >= 0; }).forEach(function (p) {
+        const op = document.createElement('option');
+        op.value = p.id;
+        op.textContent = p.name + ' (' + Math.round(p.w / MM) + ' × ' + Math.round(p.h / MM) + ' mm)';
+        sel.appendChild(op);
+      });
+      if (!sel.options.length) P.PAPERS.forEach(function (p) {     /* never an empty list */
+        const op = document.createElement('option');
+        op.value = p.id; op.textContent = p.name;
+        sel.appendChild(op);
+      });
+      return keep;
+    }
+    /* The printer's own paper sizes and current size/duplex, read after the
+       printer is chosen and again once Properties closes — so a size
+       changed there (A4 to A3, say) is picked up here too, as Acrobat does.
+       Never claims a size this driver didn't say it has; a driver that
+       answers nothing at all just leaves the full built-in list in place. */
+    let capBusy = 0;
+    async function refreshCapabilities(fromProps) {
+      if (!desk() || typeof X.printerCapabilities !== 'function') return;
+      const printer = $('prPrinter').value;
+      if (!printer) return;
+      const seq = ++capBusy;
+      let caps = null;
+      try { caps = await X.printerCapabilities(printer); } catch (e) { caps = null; }
+      if (seq !== capBusy || wrap.hidden) return;
+      const keep = fillPaperOptions(caps && caps.supported && caps.supported.length ? caps.supported : null);
+      const sel = $('prPaper');
+      const still = Array.prototype.some.call(sel.options, function (op) { return op.value === keep; });
+      const want = (fromProps && caps && caps.current) ? caps.current : (still ? keep : (caps && caps.current) || null);
+      sel.value = want && Array.prototype.some.call(sel.options, function (op) { return op.value === want; })
+        ? want : sel.options[0].value;
+      $('prDuplexWrap').hidden = !desk() || (caps && caps.duplexSupported === false);
+      const changed = sel.value !== keep;
+      o.paper = sel.value;
+      if (fromProps) {
+        const p = P.PAPERS.filter(function (pp) { return pp.id === sel.value; })[0];
+        X.toast(changed && p ? 'Paper size updated to <b>' + X.esc(p.name) + '</b>, from the printer\u2019s own properties'
+          : 'Printer properties updated');
+      }
+      soon();
+    }
+
     /* ---------------- wiring ---------------- */
 
     let tick = 0;
     function soon() { clearTimeout(tick); tick = setTimeout(replan, 150); }
     box.addEventListener('change', function (e) {
       if (e.target.closest('#prAdvWrap')) return;
-      if (e.target.id === 'prPrinter' || e.target.id === 'prCopies' || e.target.id === 'prDuplex') { read(); return; }
+      if (e.target.id === 'prPrinter') { read(); refreshCapabilities(false); return; }
+      if (e.target.id === 'prCopies' || e.target.id === 'prDuplex') { read(); return; }
       if (e.target.name === 'prPick' && radio('prPick') === 'range') setTimeout(function () { $('prRange').focus(); $('prRange').select(); });
       soon();
     });
@@ -542,6 +666,7 @@
       btn.disabled = true;
       try {
         await X.printerProperties(o.printer);
+        await refreshCapabilities(true);
       } catch (e) {
         X.toast('Could not open the printer\'s properties: ' + X.esc(String((e && e.message) || e).slice(0, 160)));
       } finally { btn.disabled = false; btn.focus(); }

@@ -397,6 +397,18 @@ const COMMANDS = {
     if (!known) throw new Error('no printer found');
     return printerProperties(String(known.name));
   },
+  /* Paper size ↔ Properties sync (js/printdlg.js): the printer driver's own
+     current paper size and duplex mode, and — when the driver says so —
+     which sizes it actually offers, so the dialog can fall into step with
+     whatever Properties was just changed to, and never claim a size the
+     printer does not have. */
+  printer_capabilities: async ({ args }, win) => {
+    const name = typeof args.printer === 'string' ? args.printer : '';
+    const list = await win.webContents.getPrintersAsync();
+    const known = list.find((p) => p.name === name) || list.find((p) => p.isDefault) || list[0];
+    if (!known) throw new Error('no printer found');
+    return printerCapabilities(String(known.name));
+  },
 };
 
 function run(file, argv) {
@@ -421,6 +433,90 @@ async function printerProperties(name) {
     await shell.openExternal('http://localhost:631/printers/' + encodeURIComponent(name));
   }
   return { shown: 'settings', printer: name };
+}
+
+/* Windows names a driver's paper sizes and its Print Schema (XPS) option
+   tokens differently (e.g. "A4" from Get-PrintConfiguration, "psk:ISOA4"
+   from Get-PrintCapabilities); both are matched, loosely, against this
+   app's own paper ids. An id a driver's name doesn't match is simply left
+   alone — never guessed at, in keeping with "degrade gracefully". */
+const PAPER_MATCH = {
+  a4: ['isoa4', 'a4'],
+  a3: ['isoa3', 'a3'],
+  a5: ['isoa5', 'a5'],
+  letter: ['northamericaletter', 'letter', 'ansia'],
+  legal: ['northamericalegal', 'legal'],
+  tabloid: ['northamericatabloid', 'tabloid', 'ansib'],
+  executive: ['northamericaexecutive', 'executive'],
+  b4: ['jisb4', 'b4'],
+  b5: ['jisb5', 'b5'],
+  folio: ['otherfoliofolio', 'folio'],
+};
+function matchPaperId(name) {
+  const s = String(name || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  if (!s) return null;
+  for (const id of Object.keys(PAPER_MATCH)) {
+    if (PAPER_MATCH[id].some((k) => s.indexOf(k) >= 0)) return id;
+  }
+  return null;
+}
+function runCapture(file, argv) {
+  return new Promise((resolve, reject) => {
+    execFile(file, argv, { windowsHide: true, timeout: 8000, maxBuffer: 1 << 20 }, (e, stdout) => {
+      if (e) return reject(e);
+      resolve(String(stdout || '').trim());
+    });
+  });
+}
+/* Both read through the standard Windows PrintManagement module, which
+   speaks to the driver itself — not a list this app invented. A driver or
+   Windows edition that doesn't support one of these cmdlets (or has no
+   PrintManagement module at all) simply yields nulls here, and the dialog
+   falls back to its own fixed paper list, unsynced, rather than guessing. */
+async function printerCapabilities(name) {
+  if (process.platform !== 'win32') return { current: null, currentName: null, supported: null, duplexSupported: null };
+  const ps = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+  const esc = name.replace(/'/g, "''");
+  const script =
+    "$ErrorActionPreference='Stop';" +
+    "$cfg=$null; try { $cfg = Get-PrintConfiguration -PrinterName '" + esc + "' } catch {}" +
+    "$caps=$null; try { $caps = (Get-PrintCapabilities -PrinterName '" + esc + "').OuterXml } catch {}" +
+    "[pscustomobject]@{" +
+    "paperSize=$(if($cfg){[string]$cfg.PaperSize}else{$null});" +
+    "duplex=$(if($cfg){[string]$cfg.DuplexingMode}else{$null});" +
+    "caps=$caps" +
+    "} | ConvertTo-Json -Compress -Depth 4";
+  let out;
+  try {
+    out = await runCapture(ps, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', script]);
+  } catch {
+    return { current: null, currentName: null, supported: null, duplexSupported: null };
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(out);
+  } catch {
+    return { current: null, currentName: null, supported: null, duplexSupported: null };
+  }
+  const current = matchPaperId(parsed.paperSize);
+  let supported = null;
+  if (typeof parsed.caps === 'string' && parsed.caps) {
+    const ids = new Set();
+    const re = /name="(psk:[A-Za-z0-9_]+)"/g;
+    let m;
+    while ((m = re.exec(parsed.caps))) {
+      const id = matchPaperId(m[1].slice(4));
+      if (id) ids.add(id);
+    }
+    if (ids.size) supported = Array.from(ids);
+  }
+  const duplexSupported = typeof parsed.caps === 'string' && /TwoSided(Long|Short)Edge/.test(parsed.caps);
+  return {
+    current: current,
+    currentName: parsed.paperSize || null,
+    supported: supported,
+    duplexSupported: duplexSupported,
+  };
 }
 
 /* The newest version the Store offers, from its catalog: each package's

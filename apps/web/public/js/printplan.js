@@ -26,7 +26,11 @@
     { id: 'a5', name: 'A5', w: 419.53, h: 595.28 },
     { id: 'letter', name: 'Letter', w: 612, h: 792 },
     { id: 'legal', name: 'Legal', w: 612, h: 1008 },
-    { id: 'tabloid', name: 'Tabloid', w: 792, h: 1224 }
+    { id: 'tabloid', name: 'Tabloid', w: 792, h: 1224 },
+    { id: 'executive', name: 'Executive', w: 522, h: 756 },
+    { id: 'b4', name: 'B4 (JIS)', w: 728.5, h: 1031.8 },
+    { id: 'b5', name: 'B5 (JIS)', w: 515.9, h: 728.5 },
+    { id: 'folio', name: 'Folio', w: 612, h: 936 }
   ];
 
   /* the grids a sheet is split into for n pages, columns x rows */
