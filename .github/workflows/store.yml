@@ -1,18 +1,22 @@
 name: Microsoft Store
 
-# Submits the Windows app to the Microsoft Store: the MSIX that CI built
-# from the Electron app (apps/electron, `electron-builder --win appx`: the
-# windows-store-msix artifact of a CI run on main), uploaded to the
-# product Add Dots PDF (9PGHPBRMLQMS) in Partner Center with Microsoft's
-# Store CLI (msstore), which replaces the package and submits it for
-# certification. The rest of the Store listing stays as it is.
+# Submits the Windows app to the Microsoft Store: the MSIX that the Windows
+# App (Electron) workflow (windows.yml) built (apps/electron,
+# `electron-builder --win appx`: its windows-store-msix artifact, from a run
+# on main), uploaded to the product Add Dots PDF (9PGHPBRMLQMS) in Partner
+# Center with Microsoft's Store CLI (msstore), which replaces the package and
+# submits it for certification. The rest of the Store listing stays as it is.
 #
-#   - Actions -> Microsoft Store -> Run workflow: the newest green CI run on
-#     main, or the run given by its id. "Submit" off leaves it as a draft in
-#     Partner Center, to look over and submit there.
-#   - after CI passes on main, by itself, only while the repository variable
-#     STORE_AUTO_SUBMIT is true (a submission waiting for certification is
-#     replaced by the next one, so it is off unless asked for).
+#   - Actions -> Microsoft Store -> Run workflow: the newest green run of
+#     Windows App (Electron) on main, or the run given by its id. "Submit"
+#     off leaves it as a draft in Partner Center, to look over and submit
+#     there.
+#   - after that workflow finishes on main, by itself, only while the
+#     repository variable STORE_AUTO_SUBMIT is true (a submission waiting for
+#     certification is replaced by the next one, so it is off unless asked
+#     for). Windows App (Electron) builds and tests nothing but the Windows
+#     app, so this is never blocked or delayed by a web, Android or PHP
+#     failure (those run in ci.yml, a separate workflow).
 #
 # Repository secrets (Settings -> Secrets and variables -> Actions), from a
 # Microsoft Entra application added in Partner Center (Account settings ->
@@ -24,13 +28,13 @@ name: Microsoft Store
 
 on:
   workflow_run:
-    workflows: [CI]
+    workflows: [Windows App (Electron)]
     types: [completed]
     branches: [main]
   workflow_dispatch:
     inputs:
       run_id:
-        description: CI run to take the MSIX from (empty for the newest green one on main)
+        description: Windows App (Electron) run to take the MSIX from (empty for the newest green one on main)
         required: false
         default: ''
       submit:
@@ -56,7 +60,7 @@ jobs:
        github.event.workflow_run.event == 'push')
     runs-on: windows-latest
     steps:
-      - name: Which CI run
+      - name: Which run
         id: run
         shell: pwsh
         env:
@@ -65,11 +69,11 @@ jobs:
           FROM_INPUT: ${{ github.event.inputs.run_id }}
         run: |
           $id = if ($env:FROM_EVENT) { $env:FROM_EVENT } elseif ($env:FROM_INPUT) { $env:FROM_INPUT } else {
-            gh run list -R $env:GITHUB_REPOSITORY --workflow ci.yml --branch main --event push `
+            gh run list -R $env:GITHUB_REPOSITORY --workflow windows.yml --branch main --event push `
               --status success --limit 1 --json databaseId --jq '.[0].databaseId'
           }
-          if (-not ($id -match '^\d+$')) { throw "no green CI run on main to take the MSIX from" }
-          "CI run $id"
+          if (-not ($id -match '^\d+$')) { throw "no green Windows App (Electron) run on main to take the MSIX from" }
+          "Windows App (Electron) run $id"
           "id=$id" >> $env:GITHUB_OUTPUT
       - uses: actions/download-artifact@v4
         with:
