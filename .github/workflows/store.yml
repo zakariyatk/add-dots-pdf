@@ -7,12 +7,16 @@ name: Microsoft Store
 # Store CLI (msstore), which replaces the package and submits it for
 # certification. The rest of the Store listing stays as it is.
 #
-#   - Actions -> Microsoft Store -> Run workflow: the newest green CI run on
-#     main, or the run given by its id. "Submit" off leaves it as a draft in
-#     Partner Center, to look over and submit there.
-#   - after CI passes on main, by itself, only while the repository variable
-#     STORE_AUTO_SUBMIT is true (a submission waiting for certification is
-#     replaced by the next one, so it is off unless asked for).
+#   - Actions -> Microsoft Store -> Run workflow: the newest CI run on main
+#     whose own Windows app (Electron) job is green, or the run given by its
+#     id. "Submit" off leaves it as a draft in Partner Center, to look over
+#     and submit there.
+#   - after CI finishes on main, by itself, only while the repository
+#     variable STORE_AUTO_SUBMIT is true (a submission waiting for
+#     certification is replaced by the next one, so it is off unless asked
+#     for). This looks only at that run's Windows app (Electron) job, not at
+#     CI's overall conclusion: a failure in the web, Android or PHP jobs
+#     never blocks or delays a Windows release.
 #
 # Repository secrets (Settings -> Secrets and variables -> Actions), from a
 # Microsoft Entra application added in Partner Center (Account settings ->
@@ -30,7 +34,7 @@ on:
   workflow_dispatch:
     inputs:
       run_id:
-        description: CI run to take the MSIX from (empty for the newest green one on main)
+        description: CI run to take the MSIX from (empty for the newest on main with a green Windows app (Electron) job)
         required: false
         default: ''
       submit:
@@ -49,10 +53,16 @@ permissions:
 jobs:
   submit:
     name: Submit to the Microsoft Store
+    # Not gated on github.event.workflow_run.conclusion: that is CI's overall
+    # result, which a web, Android or PHP failure turns red even when the
+    # Windows app (Electron) job itself passed. "Which CI run" below checks
+    # that job's own conclusion instead, and refuses to submit if it is not
+    # green -- 'cancelled' is the only overall result skipped here, since a
+    # cancelled run may never have run any job at all.
     if: >-
       github.event_name == 'workflow_dispatch' ||
       (vars.STORE_AUTO_SUBMIT == 'true' &&
-       github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.conclusion != 'cancelled' &&
        github.event.workflow_run.event == 'push')
     runs-on: windows-latest
     steps:
@@ -64,12 +74,31 @@ jobs:
           FROM_EVENT: ${{ github.event.workflow_run.id }}
           FROM_INPUT: ${{ github.event.inputs.run_id }}
         run: |
-          $id = if ($env:FROM_EVENT) { $env:FROM_EVENT } elseif ($env:FROM_INPUT) { $env:FROM_INPUT } else {
-            gh run list -R $env:GITHUB_REPOSITORY --workflow ci.yml --branch main --event push `
-              --status success --limit 1 --json databaseId --jq '.[0].databaseId'
+          # A CI run's own conclusion covers every job (web, smoke, Android,
+          # the PHP tests too): green only when all of them are. The MSIX this
+          # workflow submits comes from one job alone, so what decides whether
+          # a run is fit to submit is that job's own conclusion, checked here
+          # directly -- never CI's overall result.
+          function WindowsJobConclusion($id) {
+            gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$id/jobs" `
+              --jq '.jobs[] | select(.name == "Windows app (Electron)") | .conclusion'
           }
-          if (-not ($id -match '^\d+$')) { throw "no green CI run on main to take the MSIX from" }
-          "CI run $id"
+          $id = if ($env:FROM_EVENT) { $env:FROM_EVENT } elseif ($env:FROM_INPUT) { $env:FROM_INPUT } else {
+            # Every completed CI run on main, newest first, until one's
+            # Windows job is green: an unrelated failure elsewhere in a more
+            # recent run is skipped past rather than blocking the search.
+            $ids = gh run list -R $env:GITHUB_REPOSITORY --workflow ci.yml --branch main --event push `
+              --status completed --limit 20 --json databaseId --jq '.[].databaseId'
+            $found = $null
+            foreach ($cand in ($ids -split '\s+' | Where-Object { $_ })) {
+              if ((WindowsJobConclusion $cand) -eq 'success') { $found = $cand; break }
+            }
+            $found
+          }
+          if (-not ($id -match '^\d+$')) { throw "no CI run on main (in the last 20) with a green Windows app (Electron) job" }
+          $concl = WindowsJobConclusion $id
+          if ($concl -ne 'success') { throw "CI run $id's Windows app (Electron) job is '$concl', not success: refusing to submit it" }
+          "CI run $id (Windows app (Electron): $concl)"
           "id=$id" >> $env:GITHUB_OUTPUT
       - uses: actions/download-artifact@v4
         with:
