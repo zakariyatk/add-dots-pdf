@@ -22,13 +22,25 @@
    https links open in the system browser. */
 'use strict';
 
-const { app, BrowserWindow, dialog, ipcMain, Menu, net, protocol, session, shell } = require('electron');
+const {
+  app,
+  BrowserWindow,
+  dialog,
+  ipcMain,
+  Menu,
+  net,
+  protocol,
+  screen,
+  session,
+  shell,
+} = require('electron');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const { execFile } = require('node:child_process');
 const { Opened, safeName, writeAtomic } = require('./files');
 const { latestInCatalog, newerVersion } = require('./updates');
+const winstate = require('./winstate');
 
 const SCHEME = 'app';
 const HOST = 'adddots';
@@ -195,16 +207,52 @@ function pageUrl(query) {
   return base + 'index.html' + (query || '');
 }
 
+/* The size, position and maximized state the window was last left in: read
+   once at start, kept current as any window moves or resizes, written back
+   on close. Only the first window (not one a tab was torn off into, which
+   already asks for a place of its own) is placed from it. */
+let savedState = null;
+const LIMITS = { minWidth: 360, minHeight: 480 };
+function trackState(win) {
+  let timer = null;
+  const save = () => {
+    if (win.isDestroyed() || win.isMinimized() || win.isFullScreen()) return;
+    const b = win.isMaximized() ? win.getNormalBounds() : win.getBounds();
+    savedState = { x: b.x, y: b.y, width: b.width, height: b.height, maximized: win.isMaximized() };
+    winstate.save(app.getPath('userData'), savedState);
+  };
+  const debounced = () => {
+    clearTimeout(timer);
+    timer = setTimeout(save, 400);
+  };
+  win.on('resize', debounced);
+  win.on('move', debounced);
+  win.on('maximize', save);
+  win.on('unmaximize', save);
+  win.on('close', save);
+}
+
 function createWindow(opts) {
   const o = opts || {};
+  const isPrimary = o.x === undefined && o.y === undefined;
+  let bounds = { width: 1280, height: 860 };
+  let maximized = false;
+  if (isPrimary && savedState) {
+    const displays = screen.getAllDisplays().map((d) => d.workArea);
+    const safe = winstate.safeBounds(savedState, displays, LIMITS);
+    if (safe) {
+      bounds = safe;
+      maximized = !!savedState.maximized;
+    }
+  }
   const win = new BrowserWindow({
-    width: 1280,
-    height: 860,
-    minWidth: 360,
-    minHeight: 480,
-    x: o.x,
-    y: o.y,
-    center: o.x === undefined,
+    width: bounds.width,
+    height: bounds.height,
+    minWidth: LIMITS.minWidth,
+    minHeight: LIMITS.minHeight,
+    x: bounds.x !== undefined ? bounds.x : o.x,
+    y: bounds.y !== undefined ? bounds.y : o.y,
+    center: bounds.x === undefined && o.x === undefined,
     frame: false,
     show: false,
     title: 'Add Dots PDF',
@@ -224,35 +272,45 @@ function createWindow(opts) {
     },
   });
   if (!lastWindow) lastWindow = win;
-  win.once('ready-to-show', () => win.show());
+  win.once('ready-to-show', () => {
+    if (maximized) win.maximize();
+    win.show();
+  });
   win.on('focus', () => {
     lastWindow = win;
   });
   win.on('closed', () => {
     if (lastWindow === win) lastWindow = null;
   });
+  trackState(win);
   const resized = () => {
     if (!win.isDestroyed()) win.webContents.send('adddots:resized');
   };
   win.on('maximize', resized);
   win.on('unmaximize', resized);
   win.on('resize', resized);
-  if (!app.isPackaged) {
+  /* the window has no menu (its top bar is the page's own), which is what
+     gives Electron's usual accelerators, such as F11 for fullscreen, so
+     they are wired here instead; same on every platform */
+  win.webContents.on('before-input-event', (e, input) => {
+    if (input.type !== 'keyDown') return;
+    if (input.key === 'F11') {
+      e.preventDefault();
+      win.setFullScreen(!win.isFullScreen());
+      return;
+    }
+    if (app.isPackaged) return;
     /* development only: F12 opens DevTools, and Ctrl+R or F5 reloads the
-       page from disk. The window has no menu, which is what gives Electron's
-       usual reload shortcut, so it is wired here. */
-    win.webContents.on('before-input-event', (e, input) => {
-      if (input.type !== 'keyDown') return;
-      if (input.key === 'F12') win.webContents.toggleDevTools();
-      else if (
-        input.key === 'F5' ||
-        ((input.control || input.meta) && !input.alt && input.key.toLowerCase() === 'r')
-      ) {
-        e.preventDefault();
-        win.webContents.reloadIgnoringCache();
-      }
-    });
-  }
+       page from disk */
+    if (input.key === 'F12') win.webContents.toggleDevTools();
+    else if (
+      input.key === 'F5' ||
+      ((input.control || input.meta) && !input.alt && input.key.toLowerCase() === 'r')
+    ) {
+      e.preventDefault();
+      win.webContents.reloadIgnoringCache();
+    }
+  });
   win.loadURL(pageUrl(o.query));
   return win;
 }
@@ -717,6 +775,8 @@ ipcMain.handle('adddots:window', (e, action, arg) => {
 /* ---------------- start ---------------- */
 
 app.whenReady().then(() => {
+  savedState = winstate.load(app.getPath('userData'));
+
   /* the files first: the page asks for them as soon as it loads */
   opened.handOver(process.argv, process.cwd());
 

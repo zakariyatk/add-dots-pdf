@@ -11874,6 +11874,7 @@
     if (mod && e.key.toLowerCase() === 'f') {
       e.preventDefault(); setRail(true); switchTab('find'); return;
     }
+    if (mod && e.shiftKey && e.key.toLowerCase() === 's') { e.preventDefault(); openSaveDialog(); return; }
     if (mod && e.key.toLowerCase() === 's') { e.preventDefault(); quickSave(); return; }
     if (mod && e.key.toLowerCase() === 'p') { e.preventDefault(); printDoc(); return; }
     if (mod && e.key.toLowerCase() === 'z') { e.preventDefault(); if (e.shiftKey) redo(); else undo(true); return; }
