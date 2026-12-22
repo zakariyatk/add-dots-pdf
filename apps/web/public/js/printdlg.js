@@ -603,10 +603,15 @@
       return keep;
     }
     /* The printer's own paper sizes and current size/duplex, read after the
-       printer is chosen and again once Properties closes — so a size
-       changed there (A4 to A3, say) is picked up here too, as Acrobat does.
+       printer is chosen and again once Properties closes — so a size set
+       there (Paper Size, or a tray a Paper Source of Auto Select would pick)
+       is picked up here too, as Acrobat does: the driver's own current size
+       always wins over whatever paper this dialog last remembered, so a
+       printer already set up in its own Properties (tray, auto-select paper)
+       is not second-guessed by a stale choice from a previous print.
        Never claims a size this driver didn't say it has; a driver that
-       answers nothing at all just leaves the full built-in list in place. */
+       answers nothing at all just leaves the full built-in list, and the
+       remembered choice, in place. */
     let capBusy = 0;
     async function refreshCapabilities(fromProps) {
       if (!desk() || typeof X.printerCapabilities !== 'function') return;
@@ -619,7 +624,7 @@
       const keep = fillPaperOptions(caps && caps.supported && caps.supported.length ? caps.supported : null);
       const sel = $('prPaper');
       const still = Array.prototype.some.call(sel.options, function (op) { return op.value === keep; });
-      const want = (fromProps && caps && caps.current) ? caps.current : (still ? keep : (caps && caps.current) || null);
+      const want = (caps && caps.current) ? caps.current : (still ? keep : null);
       sel.value = want && Array.prototype.some.call(sel.options, function (op) { return op.value === want; })
         ? want : sel.options[0].value;
       $('prDuplexWrap').hidden = !desk() || (caps && caps.duplexSupported === false);
