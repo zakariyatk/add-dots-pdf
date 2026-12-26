@@ -544,6 +544,11 @@
       $('prProps').hidden = typeof X.printerProperties !== 'function';
       $('prAdvWrap').hidden = true;
       $('prCopies').closest('.prrow').hidden = !desk();
+      /* Acrobat's own dialog has no Paper control at all: the driver's
+         Properties is the only place paper size is set, and this dialog's
+         own size note still shows what it resolved to. A browser has no such
+         properties dialog to read a size from, so it keeps the dropdown. */
+      $('prPaper').closest('.prrow').hidden = desk();
       if (desk()) {
         let list = [];
         try { list = await X.printers(); } catch (e) { list = []; }
