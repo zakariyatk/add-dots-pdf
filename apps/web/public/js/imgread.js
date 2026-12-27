@@ -10,7 +10,27 @@
    decoded here: baseline TIFF, its first page, uncompressed, PackBits, LZW
    or Deflate, in strips or tiles, bilevel, grey, palette, RGB or RGBA (and
    CMYK, turned to RGB), 8 bits a sample (1, 2 and 4 for grey and palette,
-   16 cut to 8). Tested in apps/web/test/imgread.test.ts. */
+   16 cut to 8).
+
+   A JPEG with an EXIF Orientation tag is baked upright before it is kept
+   (see jpegOrientation/uprightJpeg below): pdf-lib's embedJpg does not read
+   EXIF, so without this the saved PDF would show the picture's raw,
+   un-rotated sensor pixels — turned, and often stretched too, since the
+   placed box is sized from the EXIF-corrected (possibly width/height-
+   swapped) dimensions the browser reports. Baking it is just letting the
+   browser decode the picture, the same way it already does for the <img>
+   and canvas that show it on screen (every current engine applies a
+   JPEG's own EXIF Orientation at that point, not only when explicitly
+   asked for — asking createImageBitmap for the orientation-less decode
+   instead, so as to turn it here by hand, turned out to make no difference
+   in testing: the decode came back already turned either way), and drawing
+   that decoded picture once onto a canvas at its own size. The picture
+   this makes carries no EXIF of its own, so nothing can turn it again. A
+   JPEG with no Orientation tag, or Orientation 1 (normal): null, so the
+   file's own bytes are kept exactly as they are and nothing is
+   recompressed that does not need to be.
+
+   Tested in apps/web/test/imgread.test.ts. */
 (function (root) {
   'use strict';
 
@@ -212,6 +232,79 @@
     return new Response(s).arrayBuffer().then(function (b) { return new Uint8Array(b); });
   }
 
+  /* ---------------- JPEG EXIF orientation ---------------- */
+
+  /* the EXIF Orientation tag (1-8) a JPEG's APP1 segment carries, or 1
+     (normal) when there is none, it is out of range, or the segment is too
+     short or malformed to read safely */
+  function jpegOrientation(buf) {
+    const u8 = buf instanceof Uint8Array ? buf : new Uint8Array(buf);
+    if (u8.length < 4 || u8[0] !== 0xff || u8[1] !== 0xd8) return 1;
+    let i = 2;
+    while (i + 3 < u8.length) {
+      if (u8[i] !== 0xff) break;
+      const marker = u8[i + 1];
+      if (marker === 0xd8 || (marker >= 0xd0 && marker <= 0xd9)) { i += 2; continue; }
+      if (marker === 0xda) break;                  /* start of scan: no more markers follow */
+      const size = (u8[i + 2] << 8) | u8[i + 3];
+      if (size < 2) break;
+      if (marker === 0xe1 && i + 4 + 10 <= u8.length) {
+        const seg = i + 4;
+        if (u8[seg] === 0x45 && u8[seg + 1] === 0x78 && u8[seg + 2] === 0x69 && u8[seg + 3] === 0x66 && u8[seg + 4] === 0 && u8[seg + 5] === 0) {
+          const tiff = seg + 6;
+          if (tiff + 8 <= u8.length && (u8[tiff] === 0x49 || u8[tiff] === 0x4d)) {
+            const le = u8[tiff] === 0x49;
+            const dv = new DataView(u8.buffer, u8.byteOffset + tiff, u8.byteLength - tiff);
+            const ifdOff = dv.getUint32(4, le);
+            if (ifdOff + 2 <= dv.byteLength) {
+              const n = dv.getUint16(ifdOff, le);
+              for (let k = 0; k < n; k++) {
+                const e = ifdOff + 2 + k * 12;
+                if (e + 10 > dv.byteLength) break;
+                if (dv.getUint16(e, le) === 0x0112) {
+                  const v = dv.getUint16(e + 8, le);
+                  return v >= 1 && v <= 8 ? v : 1;
+                }
+              }
+            }
+          }
+        }
+      }
+      i += 2 + size;
+    }
+    return 1;
+  }
+
+  /* a JPEG whose EXIF says Orientation other than 1 (normal): decoded (every
+     current engine turns a JPEG's pixels upright at decode time from its own
+     Orientation tag — this is what already made the picture look right in
+     an <img> or a canvas before this fix, and there turns out to be no way
+     to ask for the unturned pixels instead: createImageBitmap's own
+     imageOrientation option, asked for 'none', still came back turned, in
+     testing) and drawn once onto a canvas at its own size, so the saved
+     PDF — which embeds a JPEG's raw bytes and raw pixel size exactly as
+     they are (pdf-lib's embedJpg, packages/engine painters/insert.ts; it
+     does not read EXIF at all) — ends up looking the way the picture
+     already looks on screen, instead of turned or, where turning the
+     dimensions by 90°/270° left the placed box the wrong shape for them,
+     stretched. The picture this makes carries no EXIF of its own, so
+     nothing can turn it again. Orientation 1, or none readable: null, so
+     the file's own bytes are kept exactly as they are and nothing is
+     recompressed. */
+  function uprightJpeg(file, orientation) {
+    if (orientation === 1) return Promise.resolve(null);
+    const decoded = typeof createImageBitmap === 'function' ? createImageBitmap(file) : toDataUrl(file).then(load);
+    return decoded.then(function (img) {
+      const w = img.width || img.naturalWidth, h = img.height || img.naturalHeight;
+      if (!w || !h) return null;
+      const c = document.createElement('canvas');
+      c.width = w; c.height = h;
+      c.getContext('2d').drawImage(img, 0, 0, w, h);
+      if (img.close) img.close();
+      return { url: c.toDataURL('image/jpeg', 0.92), w: w, h: h };
+    }).catch(function () { return null; });
+  }
+
   /* ---------------- on the page ---------------- */
 
   function toDataUrl(file) {
@@ -248,10 +341,24 @@
           return { url: url, w: t.w, h: t.h };
         });
       }
+      if (kind === 'jpeg') {
+        /* the EXIF Orientation tag, if any, lives in the first bytes (its
+           APP1 segment comes right after SOI, at most 64KB long) */
+        return file.slice(0, 131072).arrayBuffer().then(function (chunk) {
+          return uprightJpeg(file, jpegOrientation(chunk));
+        }).then(function (baked) {
+          if (baked) return baked;
+          return toDataUrl(file).then(function (url) {
+            return load(url).then(function (img) {
+              return { url: url, w: img.naturalWidth || 1, h: img.naturalHeight || 1 };
+            });
+          });
+        });
+      }
       return toDataUrl(file).then(function (url) {
         return load(url).then(function (img) {
           let w = img.naturalWidth, h = img.naturalHeight;
-          if (kind === 'png' || kind === 'jpeg') return { url: url, w: w || 1, h: h || 1 };
+          if (kind === 'png') return { url: url, w: w || 1, h: h || 1 };
           /* SVG with no size of its own, or a tiny one: drawn large enough to stay sharp */
           if (!w || !h) { w = 1200; h = 900; }
           const isSvg = /svg/i.test(file.type) || /\.svg$/i.test(file.name);
@@ -263,5 +370,8 @@
     });
   }
 
-  root.ADDPDF_IMGREAD = { read: read, decodeTiff: decodeTiff, kindOf: kindOf, ACCEPT: ACCEPT, _: { packBits: packBits, lzw: lzw } };
+  root.ADDPDF_IMGREAD = {
+    read: read, decodeTiff: decodeTiff, kindOf: kindOf, ACCEPT: ACCEPT, jpegOrientation: jpegOrientation,
+    _: { packBits: packBits, lzw: lzw, uprightJpeg: uprightJpeg },
+  };
 })(typeof window !== 'undefined' ? window : this);
