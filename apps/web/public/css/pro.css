@@ -1708,8 +1708,16 @@ body:not([data-ui="light"]) .pgrid .psq { border-color: rgba(255,255,255,.25) }
 .prright { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 10px 18px 12px; border-left: 1px solid var(--line); min-width: 0 }
 .prscale { align-self: flex-start; font-size: 12.5px; color: var(--text-dim) }
 .prsize { font-size: 12.5px; margin-top: 10px }
-.prview { position: relative; width: 100%; height: 300px; display: grid; place-items: center }
-.prview canvas { box-shadow: 0 0 0 1px rgba(0, 0, 0, .55), 0 2px 8px rgba(0, 0, 0, .18); background: #FFFFFF }
+.prview { position: relative; width: 100%; height: 300px; overflow: auto }
+.prview canvas { display: block; box-shadow: 0 0 0 1px rgba(0, 0, 0, .55), 0 2px 8px rgba(0, 0, 0, .18); background: #FFFFFF }
+.prview.przoomed { cursor: grab }
+.prview.przoomed.prdragging { cursor: grabbing }
+.przoom {
+  position: absolute; top: 8px; right: 8px; display: flex; align-items: center; gap: 4px;
+  padding: 2px 6px; border-radius: 14px; background: var(--chrome); border: 1px solid var(--line); font-size: 12px
+}
+.przbtn { width: 22px; height: 22px; padding: 0 !important; font-size: 15px; line-height: 1; border-radius: 50% }
+.przoomlv { min-width: 34px; text-align: center; color: var(--text-dim) }
 .prbusy {
   position: absolute; inset: auto 0 8px; margin: auto; width: max-content; padding: 4px 10px; border-radius: 4px;
   font-size: 12px; background: var(--chrome); border: 1px solid var(--line)
