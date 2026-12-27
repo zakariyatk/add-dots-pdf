@@ -160,6 +160,11 @@
 
     /* ================= IMAGE ================= */
     X.handleKind.image = 'rect';
+    /* a corner handle keeps the picture's own proportions, as Acrobat does
+       (Shift frees it, the same as any other box keeping them with Shift —
+       js/core.js's resizeBox); a side handle still stretches just the one
+       side, same as any other mark */
+    X.keepRatio.image = function () { return true; };
 
     X.shapeRenderers.image = function (it, s, vp, idx) {
       const box = boxViewport(vp, s);

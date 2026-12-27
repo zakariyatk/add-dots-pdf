@@ -15,6 +15,7 @@ const src = readFileSync(
 type Api = {
   decodeTiff: (b: Uint8Array) => Promise<{ w: number; h: number; rgba: Uint8ClampedArray }>;
   kindOf: (name: string, type: string, b: Uint8Array) => string;
+  jpegOrientation: (b: Uint8Array) => number;
   ACCEPT: string;
 };
 const ctx: Record<string, unknown> & { window: { ADDPDF_IMGREAD?: Api } } = {
@@ -178,6 +179,81 @@ describe('kinds of picture', () => {
       '.ico',
     ])
       expect(R.ACCEPT.split(',')).toContain(e);
+  });
+});
+
+/* ---------------- a small EXIF/JPEG writer, for the tests ---------------- */
+
+/** An APP1 "Exif" segment (big-endian TIFF) with one tag: Orientation. */
+function exifApp1(orientation: number): number[] {
+  const tiff = [
+    0x4d,
+    0x4d,
+    0x00,
+    0x2a,
+    0x00,
+    0x00,
+    0x00,
+    0x08 /* MM, 42, first IFD at 8 */,
+    0x00,
+    0x01 /* one entry */,
+    0x01,
+    0x12 /* tag 0x0112 Orientation */,
+    0x00,
+    0x03 /* type 3: SHORT */,
+    0x00,
+    0x00,
+    0x00,
+    0x01 /* count 1 */,
+    0x00,
+    orientation & 0xff,
+    0x00,
+    0x00 /* value, left-justified */,
+    0x00,
+    0x00,
+    0x00,
+    0x00 /* no next IFD */,
+  ];
+  const body = [0x45, 0x78, 0x69, 0x66, 0x00, 0x00, ...tiff]; /* "Exif\0\0" */
+  const len = body.length + 2;
+  return [0xff, 0xe1, (len >> 8) & 0xff, len & 0xff, ...body];
+}
+/** A minimal JPEG (no real image data) carrying this Orientation, or none. */
+function jpegWith(orientation?: number, extra: number[] = []): Uint8Array {
+  const app1 = orientation == null ? [] : exifApp1(orientation);
+  return Uint8Array.from([0xff, 0xd8, ...extra, ...app1, 0xff, 0xd9]);
+}
+const APP0 = [0xff, 0xe0, 0x00, 0x04, 0x4a, 0x46]; /* a 2-byte-body APP0, before the EXIF */
+
+describe('JPEG EXIF orientation', () => {
+  it('reads Orientation 1 through 8', () => {
+    for (let o = 1; o <= 8; o++) expect(R.jpegOrientation(jpegWith(o))).toBe(o);
+  });
+  it('defaults to 1 with no EXIF at all', () => {
+    expect(R.jpegOrientation(jpegWith())).toBe(1);
+  });
+  it('finds the EXIF segment after another segment (APP0/JFIF) ahead of it', () => {
+    expect(R.jpegOrientation(jpegWith(6, APP0))).toBe(6);
+  });
+  it('defaults to 1 for a value out of range, so a bad tag is never acted on', () => {
+    const bytes = jpegWith(1);
+    bytes[bytes.length - 3] = 9; /* the Orientation value byte: an impossible 9 */
+    expect(R.jpegOrientation(bytes)).toBe(1);
+  });
+  it('defaults to 1, not a throw, for bytes that are not a JPEG at all', () => {
+    expect(R.jpegOrientation(Uint8Array.from([0x89, 0x50, 0x4e, 0x47]))).toBe(1);
+    expect(R.jpegOrientation(Uint8Array.from([]))).toBe(1);
+  });
+  it('defaults to 1, not a throw, for a JPEG whose EXIF segment is cut short', () => {
+    const full = jpegWith(6);
+    for (const cut of [6, 10, 20, 30]) expect(R.jpegOrientation(full.slice(0, cut))).toBe(1);
+  });
+  it('stops at the start of scan and never reads past it as a marker', () => {
+    /* a 0xFFDA with no real scan data after it: orientation must still come
+       from the EXIF segment that was seen before it, not from garbage past it */
+    expect(R.jpegOrientation(Uint8Array.from([0xff, 0xd8, ...exifApp1(3), 0xff, 0xda, 0, 0, 1, 2, 3]))).toBe(
+      3,
+    );
   });
 });
 

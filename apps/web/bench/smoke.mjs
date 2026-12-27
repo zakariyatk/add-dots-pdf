@@ -5470,6 +5470,332 @@ try {
     check('no errors on the page', errors.length === 0, errors);
     await ctx.close();
   }
+  /* ---- EXIF orientation baking (js/imgread.js uprightJpeg): a JPEG with
+     Orientation 1 (normal, or none at all) is never recompressed — its own
+     bytes come back untouched — while one actually carrying Orientation 3
+     (a plain 180, needing no left/right-vs-top/bottom bookkeeping to tell
+     apart from a flip) comes back decoded — the browser's own EXIF-aware
+     decode is what turns it, uprightJpeg itself does no turning of its own
+     — and redrawn once, at its own size, with no EXIF of its own left to
+     turn it again. uprightJpeg's orientation argument only says whether a
+     turn is worth re-encoding for at all, so the turn here has to be a real
+     tag on the file, the same as a phone or camera would write, not just
+     the argument on its own. The two orientations this exercises are as
+     different from each other as the eight get: one that changes nothing
+     and one that changes everything but the dimensions, between them worth
+     more than testing the same "decode normally" path eight times over —
+     the real end-to-end check, with a turn that does swap the dimensions
+     (Orientation 6), follows next. ---- */
+  {
+    const { ctx, page, errors } = await fresh(browser);
+    const dataUrl = await page.evaluate(() => {
+      const c = document.createElement('canvas');
+      c.width = 60;
+      c.height = 40;
+      const g = c.getContext('2d');
+      g.fillStyle = '#2f9e44';
+      g.fillRect(0, 0, 60, 40);
+      g.fillStyle = '#e2483d';
+      g.fillRect(0, 0, 30, 40);
+      return c.toDataURL('image/jpeg', 0.95);
+    });
+    const rawJpeg = Buffer.from(dataUrl.split(',')[1], 'base64');
+    /* a minimal EXIF APP1 segment (big-endian TIFF), one tag: Orientation */
+    function exifApp1(orientation) {
+      const tiff = [
+        0x4d,
+        0x4d,
+        0x00,
+        0x2a,
+        0x00,
+        0x00,
+        0x00,
+        0x08,
+        0x00,
+        0x01,
+        0x01,
+        0x12,
+        0x00,
+        0x03,
+        0x00,
+        0x00,
+        0x00,
+        0x01,
+        0x00,
+        orientation & 0xff,
+        0x00,
+        0x00,
+        0x00,
+        0x00,
+        0x00,
+        0x00,
+      ];
+      const body = [0x45, 0x78, 0x69, 0x66, 0x00, 0x00, ...tiff];
+      const len = body.length + 2;
+      return Buffer.from([0xff, 0xe1, (len >> 8) & 0xff, len & 0xff, ...body]);
+    }
+    const turnedJpeg = Buffer.concat([rawJpeg.subarray(0, 2), exifApp1(3), rawJpeg.subarray(2)]);
+    const results = await page.evaluate(
+      async ({ rawB64, turnedB64 }) => {
+        const R = window.ADDPDF_IMGREAD;
+        const toFile = (b64, name) => {
+          const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+          return new File([bytes], name, { type: 'image/jpeg' });
+        };
+        const rawFile = toFile(rawB64, 'o.jpg');
+        const turnedFile = toFile(turnedB64, 't.jpg');
+        const untouched = await R._.uprightJpeg(rawFile, 1);
+        const turned = await R._.uprightJpeg(turnedFile, 3);
+        const pixel = (url, fx, fy) =>
+          new Promise((res, rej) => {
+            const im = new Image();
+            im.onload = () => {
+              const c = document.createElement('canvas');
+              c.width = im.naturalWidth;
+              c.height = im.naturalHeight;
+              const d = c.getContext('2d');
+              d.drawImage(im, 0, 0);
+              res(
+                Array.from(
+                  d.getImageData(Math.round(fx * (c.width - 1)), Math.round(fy * (c.height - 1)), 1, 1).data,
+                ),
+              );
+            };
+            im.onerror = rej;
+            im.src = url;
+          });
+        return {
+          untouched,
+          turnedDims: turned && { w: turned.w, h: turned.h },
+          beforeLeft: await pixel(URL.createObjectURL(rawFile), 0.1, 0.5),
+          afterLeft: turned && (await pixel(turned.url, 0.1, 0.5)),
+        };
+      },
+      { rawB64: rawJpeg.toString('base64'), turnedB64: turnedJpeg.toString('base64') },
+    );
+    const redish = (p) => p && p[0] > 150 && p[1] < 130;
+    const greenish = (p) => p && p[1] > 120 && p[0] < 150;
+    check(
+      'EXIF orientation 1 (or none) is never recompressed; a real Orientation 3 (180) comes back the same size, redrawn the other way round',
+      results.untouched === null &&
+        results.turnedDims &&
+        results.turnedDims.w === 60 &&
+        results.turnedDims.h === 40 &&
+        redish(results.beforeLeft) &&
+        greenish(results.afterLeft),
+      results,
+    );
+    check('no errors on the page', errors.length === 0, errors);
+    await ctx.close();
+  }
+
+  /* ---- a real JPEG carrying an EXIF Orientation tag (js/imgread.js read):
+     baked upright before it is ever placed, so pdf-lib's embedJpg — which
+     does not read EXIF, and embeds a JPEG's raw bytes and raw pixel size
+     exactly as they are (packages/engine painters/insert.ts) — ends up
+     showing the picture the same way it already looks on screen, instead of
+     turned and (since the box is sized from the corrected, width/height-
+     swapped dimensions) stretched too ---- */
+  {
+    const { ctx, page, errors } = await fresh(browser);
+    await open(page, COLUMNS);
+    /* a landscape JPEG, green on the left two thirds, red on the right third */
+    const dataUrl = await page.evaluate(() => {
+      const c = document.createElement('canvas');
+      c.width = 300;
+      c.height = 200;
+      const g = c.getContext('2d');
+      g.fillStyle = '#2f9e44';
+      g.fillRect(0, 0, 200, 200);
+      g.fillStyle = '#e2483d';
+      g.fillRect(200, 0, 100, 200);
+      return c.toDataURL('image/jpeg', 0.95);
+    });
+    const rawJpeg = Buffer.from(dataUrl.split(',')[1], 'base64');
+    /* a minimal EXIF APP1 segment (big-endian TIFF), one tag: Orientation */
+    function exifApp1(orientation) {
+      const tiff = [
+        0x4d,
+        0x4d,
+        0x00,
+        0x2a,
+        0x00,
+        0x00,
+        0x00,
+        0x08,
+        0x00,
+        0x01,
+        0x01,
+        0x12,
+        0x00,
+        0x03,
+        0x00,
+        0x00,
+        0x00,
+        0x01,
+        0x00,
+        orientation & 0xff,
+        0x00,
+        0x00,
+        0x00,
+        0x00,
+        0x00,
+        0x00,
+      ];
+      const body = [0x45, 0x78, 0x69, 0x66, 0x00, 0x00, ...tiff];
+      const len = body.length + 2;
+      return Buffer.from([0xff, 0xe1, (len >> 8) & 0xff, len & 0xff, ...body]);
+    }
+    /* Orientation 6: the stored picture needs turning 90deg clockwise to
+       read the right way up — exactly what a phone held on its side writes */
+    const jpegBuf = Buffer.concat([rawJpeg.subarray(0, 2), exifApp1(6), rawJpeg.subarray(2)]);
+    const spot = await page.evaluate(() => {
+      const it = window.ADDPDF.S.items[0];
+      const r = it.box.getBoundingClientRect();
+      return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    });
+    await page.setInputFiles('#insImgIn', { name: 'exif6.jpg', mimeType: 'image/jpeg', buffer: jpegBuf });
+    await page.waitForFunction(() => window.ADDPDF.S.tool === 'insimg', null, { timeout: 15000 });
+    await page.mouse.click(spot.x, spot.y);
+    await page.waitForTimeout(300);
+    const placed = await page.evaluate(() => {
+      const s = window.ADDPDF.S.items[0].shapes.find((m) => m.t === 'image');
+      return s && { iw: s.iw, ih: s.ih, w: s.b[0] - s.a[0], h: s.b[1] - s.a[1], url: s.url };
+    });
+    /* sampled from the baked picture itself: green on top, red on the
+       bottom — the left/right split turned a quarter, clockwise */
+    const sampled =
+      placed &&
+      (await page.evaluate((url) => {
+        return new Promise((resolve, reject) => {
+          const img = new Image();
+          img.onload = function () {
+            const c = document.createElement('canvas');
+            c.width = img.naturalWidth;
+            c.height = img.naturalHeight;
+            const g = c.getContext('2d');
+            g.drawImage(img, 0, 0);
+            const px = function (fx, fy) {
+              const d = g.getImageData(
+                Math.round(fx * (c.width - 1)),
+                Math.round(fy * (c.height - 1)),
+                1,
+                1,
+              ).data;
+              return [d[0], d[1], d[2]];
+            };
+            resolve({ top: px(0.5, 0.1), bottom: px(0.5, 0.9) });
+          };
+          img.onerror = reject;
+          img.src = url;
+        });
+      }, placed.url));
+    const greenish = (p) => p && p[1] > 120 && p[0] < 150;
+    const reddish = (p) => p && p[0] > 150 && p[1] < 120;
+    check(
+      'a JPEG with EXIF Orientation 6 is baked upright before it is placed: its box is portrait (turned, not stretched), and what was on the left is now on top',
+      !!placed &&
+        placed.iw === 200 &&
+        placed.ih === 300 &&
+        Math.abs(placed.w / placed.h - placed.iw / placed.ih) < 0.01 &&
+        greenish(sampled.top) &&
+        reddish(sampled.bottom),
+      { placed: placed && { iw: placed.iw, ih: placed.ih, w: placed.w, h: placed.h }, sampled },
+    );
+    /* saved, the embedded JPEG XObject itself must carry the baked (already
+       upright) pixel size, not the camera's raw sensor size — otherwise a
+       PDF viewer, which knows nothing of EXIF, stretches it into the box */
+    const dl = page.waitForEvent('download');
+    await page.evaluate(() => window.ADDPDF.saveDoc('project', { download: true, name: 'exif6.pdf' }));
+    const savedBytes = readFileSync(await (await dl).path());
+    const doc = await PDFLib.PDFDocument.load(savedBytes);
+    let imgDims = null;
+    doc.context.enumerateIndirectObjects().forEach(([, o]) => {
+      if (imgDims || !(o instanceof PDFLib.PDFRawStream)) return;
+      if (o.dict.get(PDFName.of('Subtype')) !== PDFName.of('Image')) return;
+      imgDims = {
+        w: o.dict.get(PDFName.of('Width')).numberValue,
+        h: o.dict.get(PDFName.of('Height')).numberValue,
+      };
+    });
+    check(
+      'the saved PDF embeds that JPEG at its baked, upright pixel size',
+      !!imgDims && imgDims.w === 200 && imgDims.h === 300,
+      imgDims,
+    );
+    check('no errors on the page', errors.length === 0, errors);
+    await ctx.close();
+  }
+
+  /* ---- an image resized by a corner keeps its own proportions by default
+     (js/insert.js X.keepRatio.image, js/core.js resizeBox): never stretched
+     by accident, the way Acrobat's own image handles behave. Shift frees it,
+     the same key that frees any other box's proportions. ---- */
+  {
+    const { ctx, page, errors } = await fresh(browser);
+    await open(page, COLUMNS);
+    const PNG =
+      'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC';
+    await page.evaluate((url) => {
+      const it = window.ADDPDF.S.items[0];
+      it.shapes.push({
+        t: 'image',
+        id: 'kr1',
+        url,
+        iw: 200,
+        ih: 100,
+        a: [100, 500],
+        b: [300, 600],
+        c: '#1C1F24',
+        w: 0,
+      });
+      window.ADDPDF.goTo(1);
+      window.ADDPDF.drawShapes(it);
+    }, PNG);
+    const ib = await page.locator('.ins-mk image').first().boundingBox();
+    await page.mouse.click(ib.x + ib.width / 2, ib.y + ib.height / 2);
+    await page.waitForTimeout(200);
+    const corner = async () => {
+      const pts = await page.evaluate(() =>
+        [...document.querySelectorAll('.kn[data-mode="corner"]')].map((el) => {
+          const r = el.getBoundingClientRect();
+          return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+        }),
+      );
+      return pts.reduce((a, b) => (a.x + a.y > b.x + b.y ? a : b)); /* the bottom-right-most one */
+    };
+    const shapeBox = () =>
+      page.evaluate(() => {
+        const s = window.ADDPDF.S.items[0].shapes.find((m) => m.id === 'kr1');
+        return { w: s.b[0] - s.a[0], h: s.b[1] - s.a[1] };
+      });
+    const before = await shapeBox();
+    let p = await corner();
+    await page.mouse.move(p.x, p.y);
+    await page.mouse.down();
+    await page.mouse.move(p.x + 80, p.y - 20, { steps: 5 });
+    await page.mouse.up();
+    await page.waitForTimeout(150);
+    const afterPlain = await shapeBox();
+    p = await corner();
+    await page.keyboard.down('Shift');
+    await page.mouse.move(p.x, p.y);
+    await page.mouse.down();
+    await page.mouse.move(p.x + 80, p.y - 5, { steps: 5 });
+    await page.mouse.up();
+    await page.keyboard.up('Shift');
+    await page.waitForTimeout(150);
+    const afterShift = await shapeBox();
+    const ratio0 = before.w / before.h;
+    check(
+      'an image dragged from a corner keeps its own proportions by default; Shift frees it',
+      Math.abs(afterPlain.w / afterPlain.h - ratio0) < 0.02 &&
+        Math.abs(afterShift.w / afterShift.h - ratio0) > 0.05,
+      { before, afterPlain, afterShift, ratio0 },
+    );
+    check('no errors on the page', errors.length === 0, errors);
+    await ctx.close();
+  }
 } finally {
   await browser.close();
   server.kill();
