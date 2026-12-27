@@ -2662,6 +2662,59 @@ try {
     await ctx.close();
   }
 
+  /* ---- Print preview zoom/pan (Windows app only, js/printdlg.js) is a
+     closer look at the sheet and nothing more: it must never change what
+     is actually sent to the printer. Stubs the desktop bridge (printers/
+     printPages) so desk() is true in this browser, prints once at the
+     preview's default 100% and once zoomed to 300%, and checks the two
+     print jobs are byte-identical. ---- */
+  {
+    const { ctx, page, errors } = await fresh(browser);
+    await open(page, join(CORPUS_DIR, 'small-text-12p.pdf'));
+    await page.evaluate(() => {
+      window.__printCalls = [];
+      window.ADDPDF.printers = async () => [
+        { name: 'Test Printer', displayName: 'Test Printer', isDefault: true },
+      ];
+      window.ADDPDF.printPages = async (args) => {
+        window.__printCalls.push({ w: args.w, h: args.h, pages: args.pages });
+        return {};
+      };
+    });
+    await page.evaluate(() => window.ADDPDF.openPrintDialog());
+    await page.waitForFunction(() => document.getElementById('prCanvas').width > 0);
+    const zoomShown = await page.evaluate(() => !document.querySelector('.przoom').hidden);
+    await page.click('#prGo');
+    await page.waitForFunction(() => window.__printCalls.length === 1);
+
+    await page.evaluate(() => window.ADDPDF.openPrintDialog());
+    await page.waitForFunction(() => document.getElementById('prCanvas').width > 0);
+    await page.click('#prZoomIn');
+    await page.click('#prZoomIn');
+    await page.click('#prZoomIn');
+    await page.click('#prZoomIn');
+    await page.waitForFunction(() => document.getElementById('prZoomLv').textContent === '300%');
+    await page.click('#prGo');
+    await page.waitForFunction(() => window.__printCalls.length === 2);
+
+    const result = await page.evaluate(() => {
+      const [a, b] = window.__printCalls;
+      const same =
+        a.w === b.w &&
+        a.h === b.h &&
+        a.pages.length === b.pages.length &&
+        a.pages.every((p, i) => p.length === b.pages[i].length && p.every((v, j) => v === b.pages[i][j]));
+      return { same, w1: a.w, w2: b.w, n1: a.pages.length, n2: b.pages.length };
+    });
+    check(
+      "the preview's zoom button shows on the desktop app and is purely a closer look: zoomed to 300% prints byte-identical sheets to 100%",
+      zoomShown && result.same,
+      { zoomShown, result },
+    );
+    check('no errors on the page', errors.length === 0, errors);
+    await ctx.close();
+  }
+
   /* ---- marks on the thumbnails ---- */
   {
     const { ctx, page, errors } = await fresh(browser);
