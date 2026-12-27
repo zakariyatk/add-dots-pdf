@@ -289,7 +289,10 @@
           '<div class="prright">' +
             '<div class="prscale" id="prScaleNote">Scale: 100%</div>' +
             '<div class="prsize" id="prSizeNote"></div>' +
-            '<div class="prview"><canvas id="prCanvas" aria-label="Preview of the sheet"></canvas><div class="prbusy" id="prBusy" hidden>Preparing…</div></div>' +
+            '<div class="prview"><canvas id="prCanvas" aria-label="Preview of the sheet"></canvas><div class="prbusy" id="prBusy" hidden>Preparing…</div>' +
+              '<div class="przoom"><button type="button" class="wdbtn przbtn" id="prZoomOut" aria-label="Zoom out">−</button>' +
+                '<span class="przoomlv" id="prZoomLv">100%</span>' +
+                '<button type="button" class="wdbtn przbtn" id="prZoomIn" aria-label="Zoom in">+</button></div></div>' +
             '<div class="prnav">' +
               '<button type="button" class="wdbtn prstep" id="prPrev" aria-label="Previous sheet">‹</button>' +
               '<input type="range" id="prSlider" min="1" max="1" value="1" aria-label="Sheet">' +
@@ -337,7 +340,8 @@
     });
 
     let o = kept();
-    let pl = null, planSrc = null, at = 0, drawSeq = 0, was = null, busy = false;
+    let pl = null, planSrc = null, at = 0, drawSeq = 0, was = null, busy = false, zoom = 1;
+    const ZOOMS = [0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4];
 
     function radios(name, v) {
       box.querySelectorAll('input[name="' + name + '"]').forEach(function (r) { r.checked = r.value === String(v); });
@@ -446,12 +450,16 @@
         if (seq !== drawSeq) return;
         const view = q('.prview');
         const maxW = view.clientWidth - 16, maxH = view.clientHeight - 16;
-        const fit = Math.min(maxW / W, maxH / H);
+        const fit = Math.min(maxW / W, maxH / H) * zoom;
         const dpr = window.devicePixelRatio || 1;
         const vp = page.getViewport({ scale: fit * dpr });
         const c = $('prCanvas');
         c.width = Math.round(vp.width); c.height = Math.round(vp.height);
-        c.style.width = Math.round(vp.width / dpr) + 'px'; c.style.height = Math.round(vp.height / dpr) + 'px';
+        const cw = Math.round(vp.width / dpr), ch = Math.round(vp.height / dpr);
+        c.style.width = cw + 'px'; c.style.height = ch + 'px';
+        /* centered when it fits the box; once zoom makes it bigger, a small
+           margin all round keeps scrollbars/dragging reaching every edge */
+        c.style.margin = Math.max(8, (view.clientHeight - ch) / 2) + 'px ' + Math.max(8, (view.clientWidth - cw) / 2) + 'px';
         const g = c.getContext('2d');
         g.fillStyle = '#FFFFFF'; g.fillRect(0, 0, c.width, c.height);
         await page.render({ canvasContext: g, viewport: vp, intent: 'print' }).promise;
@@ -463,6 +471,8 @@
           }
           g.putImageData(img, 0, 0);
         }
+        view.scrollLeft = Math.max(0, (view.scrollWidth - view.clientWidth) / 2);
+        view.scrollTop = Math.max(0, (view.scrollHeight - view.clientHeight) / 2);
       } finally { pdf.destroy(); }
     }
 
@@ -533,7 +543,8 @@
       if (!S.items.length) { X.toast('Open a PDF first'); return; }
       o = kept();
       if (o.pick === 'range') o.pick = 'all';
-      src = null; pl = null; planSrc = null; at = 0;
+      src = null; pl = null; planSrc = null; at = 0; zoom = 1;
+      updateZoomUI();
       was = document.activeElement;
       /* printers: the desktop app's own list; a browser picks one itself */
       const sel = $('prPrinter');
@@ -549,6 +560,9 @@
          own size note still shows what it resolved to. A browser has no such
          properties dialog to read a size from, so it keeps the dropdown. */
       $('prPaper').closest('.prrow').hidden = desk();
+      /* zoom/pan on the preview: a Windows-app refinement for now, not yet
+         carried to the browser, Android or iOS print dialogs */
+      q('.przoom').hidden = !desk();
       if (desk()) {
         let list = [];
         try { list = await X.printers(); } catch (e) { list = []; }
@@ -665,6 +679,41 @@
     $('prNext').addEventListener('click', function () {
       if (pl && at < pl.sheets.length - 1) { at++; $('prSlider').value = String(at + 1); drawSheet(); }
     });
+
+    /* zoom: a closer look at the preview only — the sheets that print are
+       unchanged. Pan by dragging once zoomed past the box. */
+    function updateZoomUI() {
+      $('prZoomLv').textContent = Math.round(zoom * 100) + '%';
+      $('prZoomOut').disabled = zoom <= ZOOMS[0];
+      $('prZoomIn').disabled = zoom >= ZOOMS[ZOOMS.length - 1];
+      q('.prview').classList.toggle('przoomed', zoom > 1);
+    }
+    function zoomBy(dir) {
+      const i = ZOOMS.indexOf(zoom);
+      zoom = ZOOMS[Math.max(0, Math.min(ZOOMS.length - 1, (i < 0 ? ZOOMS.indexOf(1) : i) + dir))];
+      updateZoomUI();
+      drawSheet();
+    }
+    $('prZoomOut').addEventListener('click', function () { zoomBy(-1); });
+    $('prZoomIn').addEventListener('click', function () { zoomBy(1); });
+    let dragging = false, dragX = 0, dragY = 0, dragL = 0, dragT = 0;
+    const prview = q('.prview');
+    prview.addEventListener('mousedown', function (e) {
+      if (e.button !== 0 || e.target.closest('.przoom')) return;
+      if (prview.scrollWidth <= prview.clientWidth && prview.scrollHeight <= prview.clientHeight) return;
+      dragging = true; dragX = e.clientX; dragY = e.clientY; dragL = prview.scrollLeft; dragT = prview.scrollTop;
+      prview.classList.add('prdragging');
+      e.preventDefault();
+    });
+    document.addEventListener('mousemove', function (e) {
+      if (!dragging) return;
+      prview.scrollLeft = dragL - (e.clientX - dragX);
+      prview.scrollTop = dragT - (e.clientY - dragY);
+    });
+    document.addEventListener('mouseup', function () {
+      if (dragging) { dragging = false; prview.classList.remove('prdragging'); }
+    });
+
     box.addEventListener('submit', function (e) { e.preventDefault(); if ($('prAdvWrap').hidden) go(); });
 
     /* Properties: the printer's own settings, in its driver's window; the
