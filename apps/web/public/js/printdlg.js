@@ -290,7 +290,8 @@
             '<div class="prscale" id="prScaleNote">Scale: 100%</div>' +
             '<div class="prsize" id="prSizeNote"></div>' +
             '<div class="prview"><canvas id="prCanvas" aria-label="Preview of the sheet"></canvas><div class="prbusy" id="prBusy" hidden>Preparing…</div>' +
-              '<div class="przoom"><button type="button" class="wdbtn przbtn" id="prZoomOut" aria-label="Zoom out">−</button>' +
+              '<div class="przoom" title="A closer look at the preview — the Scale above is what actually prints">' +
+                '<button type="button" class="wdbtn przbtn" id="prZoomOut" aria-label="Zoom out">−</button>' +
                 '<span class="przoomlv" id="prZoomLv">100%</span>' +
                 '<button type="button" class="wdbtn przbtn" id="prZoomIn" aria-label="Zoom in">+</button></div></div>' +
             '<div class="prnav">' +
