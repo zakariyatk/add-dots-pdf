@@ -603,14 +603,34 @@ async function desk() {
   await p.keyboard.press('Escape');
   await settle(p, 600);
 
-  /* 10. layers: the marks on a page, one hidden, one picked */
+  /* 10. layers: three named layers, one selected and renamed, with marks
+     spread across them (one hidden, one picked on the page) */
   await click(p, 'ribView');
+  await p.evaluate(() => {
+    const S = window.ADDPDF.S;
+    S.layers = [
+      { id: 'Lbg', name: 'Background', hidden: false, locked: false, opacity: 1, color: '#8B8F99' },
+      { id: 'Lsh', name: 'Shapes', hidden: false, locked: false, opacity: 1, color: '#2A78D6' },
+      { id: 'Lap', name: 'Approvals', hidden: false, locked: false, opacity: 1, color: '#6A4BF0' },
+    ];
+  });
   await addMarks(p, 2, [
-    { t: 'rect', id: 9101, a: [340, 250], b: [560, 330], c: '#2A78D6', w: 2, hide: true },
-    { t: 'cloud', id: 9102, a: [345, 380], b: [560, 480], c: '#E2483D', w: 2 },
-    { t: 'arrow', id: 9103, a: [330, 520], b: [470, 610], c: '#E2483D', w: 3 },
-    { t: 'ellipse', id: 9104, a: [360, 560], b: [530, 700], c: '#22A06B', w: 3 },
-    { t: 'text', id: 9105, a: [420, 82], text: 'Approved', size: 24, c: '#6A4BF0', f: 'helv', b: true, w: 1 },
+    { t: 'rect', id: 9101, a: [340, 250], b: [560, 330], c: '#2A78D6', w: 2, hide: true, layer: 'Lbg' },
+    { t: 'cloud', id: 9102, a: [345, 380], b: [560, 480], c: '#E2483D', w: 2, layer: 'Lbg' },
+    { t: 'arrow', id: 9103, a: [330, 520], b: [470, 610], c: '#E2483D', w: 3, layer: 'Lsh' },
+    { t: 'ellipse', id: 9104, a: [360, 560], b: [530, 700], c: '#22A06B', w: 3, layer: 'Lsh' },
+    {
+      t: 'text',
+      id: 9105,
+      a: [420, 82],
+      text: 'Approved',
+      size: 24,
+      c: '#6A4BF0',
+      f: 'helv',
+      b: true,
+      w: 1,
+      layer: 'Lap',
+    },
   ]);
   await goPage(p, 2, 'page');
   await p.evaluate(() => {
@@ -625,7 +645,110 @@ async function desk() {
       document.getElementById('tabLayers').click();
     }
   });
+  await settle(p, 500);
+  /* pick the Approvals layer active, then rename it in place */
+  await p.evaluate(() => {
+    const row = document.querySelector('#layList .layhead[data-lay="Lap"]');
+    if (row) row.click();
+  });
+  await settle(p, 400);
+  await p.evaluate(() => {
+    const row = document.querySelector('#layList .layhead[data-lay="Lap"]');
+    if (row) row.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+  });
+  await settle(p, 300);
+  await p.evaluate(() => {
+    const field = document.querySelector('#layList .layname');
+    if (field) {
+      field.value = 'Sign-off';
+      field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    }
+  });
+  await settle(p, 600);
   await shot(p, 'd10-layers');
+  boxes.d10 = { rail: await rectOf(p, '#railLayers') };
+
+  /* 11. group: the arrow, circle and "Approved" label selected and grouped
+     into one — the selection pill reads "Group" */
+  await p.evaluate(() => {
+    const X = window.ADDPDF,
+      it = X.S.items[1];
+    const idx = [9103, 9104, 9105].map((id) => it.shapes.findIndex((s) => s.id === id));
+    X.setGroup(it, idx);
+    X.groupSelected();
+    X.drawShapes(it);
+    X.syncMarkPop();
+  });
+  await p.evaluate(() => window.ADDPDF.setRail(false));
+  await settle(p, 700);
+  await shot(p, 'd11-group');
+  boxes.d11 = { pop: await rectOf(p, '#markPop') };
+  await p.evaluate(() => {
+    const X = window.ADDPDF;
+    X.S.sel = null;
+    X.S.multi = null;
+    X.setTool('select');
+    X.redrawAll();
+  });
+
+  /* 12. Continuous Line: a multi-point line mid-draw, the last segment still
+     a rubber-band ghost to the cursor */
+  await click(p, 'ribDraw');
+  await goPage(p, 1, 'page');
+  await click(p, 'tPoly');
+  await settle(p, 500);
+  {
+    const pts = [
+      [110, 260],
+      [230, 330],
+      [345, 235],
+      [460, 310],
+    ];
+    for (let i = 0; i < pts.length - 1; i++) {
+      const sp = await screenPt(p, 1, pts[i][0], pts[i][1]);
+      await p.mouse.move(sp.x, sp.y);
+      await p.mouse.down();
+      await p.mouse.up();
+      await settle(p, 150);
+    }
+    const last = await screenPt(p, 1, pts[pts.length - 1][0], pts[pts.length - 1][1]);
+    await p.mouse.move(last.x, last.y, { steps: 6 });
+  }
+  await settle(p, 400);
+  await shot(p, 'd12-poly');
+  await p.keyboard.press('Escape');
+  await p.keyboard.press('Escape');
+  await p.evaluate(() => window.ADDPDF.setTool('select'));
+
+  /* 13. Print: the Acrobat-style dialog, Pages to Print and Page Sizing &
+     Handling (Multiple) beside the live, accurate preview */
+  await click(p, 'ribEdit');
+  await goPage(p, 1, 'page');
+  await click(p, 'btnPrint');
+  await settle(p, 1800);
+  await p.evaluate(() => {
+    const m = document.querySelector('.prmode[data-mode="multiple"]');
+    if (m) m.click();
+  });
+  await settle(p, 1000);
+  await p.evaluate(() => {
+    const r = document.querySelector('input[name="prPick"][value="range"]');
+    if (r) {
+      r.checked = true;
+      r.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+    const range = document.getElementById('prRange');
+    if (range) {
+      range.value = '1 - 3';
+      range.dispatchEvent(new Event('input', { bubbles: true }));
+      range.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+  });
+  await settle(p, 1200);
+  await shot(p, 'd13-print');
+  boxes.d13 = { box: await rectOf(p, '.prbox'), preview: await rectOf(p, '.prview') };
+  await click(p, 'prCancel');
+  await settle(p, 400);
 
   await ctx.close();
 }
@@ -1240,5 +1363,10 @@ if (only === 'all' || only === 'plan') {
   await planScenes('desk');
   await planScenes('phone');
 }
-writeFileSync(join(raw, 'boxes-' + only + '.json'), JSON.stringify(boxes, null, 2));
+/* compose.mjs reads boxes-desk/phone/plan.json separately; a run of 'all'
+   gathers every box in one place, so it is saved under all three names */
+const boxesJson = JSON.stringify(boxes, null, 2);
+for (const kind of only === 'all' ? ['desk', 'phone', 'plan'] : [only]) {
+  writeFileSync(join(raw, 'boxes-' + kind + '.json'), boxesJson);
+}
 await browser.close();
