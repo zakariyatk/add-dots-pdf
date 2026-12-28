@@ -58,6 +58,9 @@ const ICON = {
   tools: I(
     '<path d="M14.5 5.5a4 4 0 0 0-5 5L3.8 16.2a1.8 1.8 0 0 0 2.5 2.5L12 13a4 4 0 0 0 5-5l-2.4 2.4-2.5-.6-.6-2.5z"/>',
   ),
+  group: I('<rect x="3" y="3" width="13" height="13" rx="2"/><rect x="8" y="8" width="13" height="13" rx="2"/>'),
+  poly: I('<polyline points="3 18 8 7 13 15 21 5"/>'),
+  print: I('<path d="M6 9V3h12v6"/><rect x="4" y="9" width="16" height="7" rx="2"/><path d="M6 16h12v5H6z"/>'),
 };
 
 /* ---------------- the look ---------------- */
@@ -199,39 +202,54 @@ const DESK = [
       card('d4-pad', { x: 470, y: 313, w: 660, h: 415 }, 2, 3200, 2000, 0.84, { x: 1300, y: 600 }),
   },
   {
-    file: '05-site-photos',
+    file: '05-layers',
     theme: 'dark',
-    screen: 'd7-pins',
-    eyebrow: 'Site photos',
-    title: 'Pin site photos <em>to the drawing.</em>',
-    sub: 'Numbered pins with photos, references, BOQ items and notes, all on the plan.',
+    screen: 'd10-layers',
+    eyebrow: 'Layers',
+    title: 'Every mark, <em>in its own layer.</em>',
+    sub: 'Name layers, rename and merge them, hide what you don’t need — like a real design app.',
     extra:
-      badge('pin', 300, 500, 168) +
-      card('d7-viewer', B.d7.viewer, 2, 3200, 2000, 500 / B.d7.viewer.w, { x: 1380, y: 590 }),
+      badge('layers', 300, 500, 168) +
+      card(
+        'd10-layers',
+        { x: B.d10.rail.x, y: B.d10.rail.y, w: B.d10.rail.w, h: 320 },
+        2,
+        3200,
+        2000,
+        380 / B.d10.rail.w,
+        { x: 1380, y: 260 },
+      ),
   },
   {
-    file: '06-dimensions',
+    file: '06-group',
     theme: 'light',
-    screen: 'd8-dims',
-    eyebrow: 'Measure',
-    title: 'Dimension drawings <em>to scale.</em>',
-    sub: 'Set 1:50 or calibrate, then measure lengths, runs, radii and angles.',
-    extra:
-      badge('measure', 300, 500, 168) +
-      card('d8-dims', { x: 22, y: 722, w: 240, h: 196 }, 2, 3200, 2000, 1.75, { x: 1430, y: 640 }),
+    screen: 'd11-group',
+    eyebrow: 'Group objects',
+    title: 'Select several, <em>move them as one.</em>',
+    sub: 'Group with Ctrl+G, then drag, scale or style the whole set together.',
+    extra: badge('group', 300, 500, 168),
   },
   {
-    file: '07-rulers',
+    file: '07-continuous-line',
     theme: 'dark',
-    screen: 'd9-rulers',
-    eyebrow: 'Rulers & guides',
-    title: 'Rulers and guides, <em>like a design app.</em>',
-    sub: 'Rulers in mm, cm or inches. Drag out guides to line things up.',
-    extra: badge('ruler', 300, 500, 168),
+    screen: 'd12-poly',
+    eyebrow: 'Continuous Line',
+    title: 'Draw multi-point lines <em>in one go.</em>',
+    sub: 'Click point to point, then Enter — a real vector line, not a raster sketch.',
+    extra: badge('poly', 300, 500, 168),
   },
   {
-    file: '08-organize',
+    file: '08-print',
     theme: 'light',
+    screen: 'd13-print',
+    eyebrow: 'Print, done right',
+    title: 'A print dialog <em>as good as Acrobat’s.</em>',
+    sub: 'Live preview, Pages to Print, Poster, Multiple and Booklet — all built in.',
+    extra: badge('print', 300, 500, 168),
+  },
+  {
+    file: '09-organize',
+    theme: 'dark',
     eyebrow: 'Organize pages',
     title: 'Organize pages <em>with a drag.</em>',
     sub: 'Reorder, rotate, duplicate and extract. Merge and split files too.',
@@ -241,8 +259,8 @@ const DESK = [
     extra: badge('pages', 1680, 800, 168),
   },
   {
-    file: '09-convert',
-    theme: 'dark',
+    file: '10-convert',
+    theme: 'light',
     screen: 'd6-convert',
     eyebrow: 'Convert',
     title: 'Convert PDF to <em>Word, Excel</em> and more.',
